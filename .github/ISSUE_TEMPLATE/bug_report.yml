@@ -1,0 +1,36 @@
+name: 问题反馈
+description: 报告界面、网页承载或游戏窗口问题
+body:
+  - type: markdown
+    attributes:
+      value: 请勿上传账号、验证码、Cookie、完整用户数据目录或已登录截图。
+  - type: input
+    id: environment
+    attributes:
+      label: 系统与应用版本
+      placeholder: Windows 11 / CloudGameHub 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: 游戏与公开官网入口
+      description: 不要填写带登录令牌或私密参数的 URL。
+  - type: dropdown
+    id: stage
+    attributes:
+      label: 出现问题的阶段
+      options:
+        - 启动器界面
+        - 页面打开
+        - 登录或认证
+        - 排队
+        - 云游戏串流
+        - 多窗口
+        - 重启后登录恢复
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤、期望与实际表现
+    validations:
+      required: true

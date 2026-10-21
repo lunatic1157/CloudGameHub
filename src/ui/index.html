@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>CloudGameHub</title><link rel="icon" href="assets/cloud.svg"><link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="m9 3-.6 2.3-2 .9-2.1-.7-2 3.5 1.5 1.6v2.8L2.3 15l2 3.5 2.1-.7 2 .9L9 21h4l.6-2.3 2-.9 2.1.7 2-3.5-1.5-1.6v-2.8L19.7 9l-2-3.5-2.1.7-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/></symbol>
+    <symbol id="i-windows" viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="13" rx="2"/><path d="M7 7V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-3M3 11h14"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 3h7v7M21 3 10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
+    <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 10 7-10 7Z"/></symbol>
+  </defs></svg>
+  <header id="titlebar">
+    <div class="app-mark"><img src="assets/cloud.svg" alt="CloudGameHub" draggable="false"></div>
+    <span id="title">CloudGameHub</span>
+    <div class="drag-space"></div>
+    <div class="bar-actions">
+      <button id="page-indicator" class="icon-button launcher-only" title="尚未选择游戏" aria-label="页面状态"><span class="status-dot"></span></button>
+      <button id="retry" class="icon-button launcher-only" title="重新载入官网" aria-label="重新载入官网"><svg><use href="#i-refresh"/></svg></button>
+      <button id="external" class="icon-button launcher-only" title="在浏览器打开" aria-label="在浏览器打开"><svg><use href="#i-external"/></svg></button>
+      <button id="edit" class="icon-button launcher-only" title="编辑当前游戏" aria-label="编辑当前游戏"><svg><use href="#i-edit"/></svg></button>
+      <button id="launch" class="primary launcher-only" disabled>开始游戏 <svg><use href="#i-play"/></svg></button>
+      <button id="show-launcher" class="icon-button game-only" title="回到启动器 · Ctrl+Shift+L" aria-label="回到启动器" hidden><svg><use href="#i-back"/></svg></button>
+      <button id="fullscreen" class="icon-button game-only" title="全屏 / 窗口 · F11" aria-label="切换真正全屏" hidden><svg><use href="#i-fullscreen"/></svg></button>
+    </div>
+    <div class="native-controls-space" aria-hidden="true"></div>
+  </header>
+  <div id="launcher">
+    <aside aria-label="游戏侧栏">
+      <nav id="games" aria-label="已导入游戏"></nav>
+      <button id="add" class="rail-button" title="导入游戏" aria-label="导入游戏"><svg><use href="#i-plus"/></svg></button>
+      <div class="rail-bottom">
+        <button id="windows" class="rail-button" title="已打开窗口" aria-label="已打开窗口" hidden><svg><use href="#i-windows"/></svg><span id="window-count" class="badge"></span></button>
+        <button id="settings" class="rail-button" title="设置" aria-label="设置"><svg><use href="#i-settings"/></svg></button>
+      </div>
+    </aside>
+    <main>
+      <section id="empty"><img class="empty-cloud" src="assets/cloud.svg" alt="" draggable="false"><h1>添加你的云游戏</h1><p>一个窗口，直达云端。</p><button id="first-add" class="primary"><svg><use href="#i-plus"/></svg> 导入游戏</button></section>
+    </main>
+  </div>
+  <dialog id="editor"><form id="game-form"><h2 id="editor-title">导入游戏</h2><label>名称<input id="name" required maxlength="60" autocomplete="off" placeholder="游戏名称"></label><label>官方网页地址<input id="url" type="url" required maxlength="4096" autocomplete="off" placeholder="https://…"></label><small>图标自动从官网获取。</small><p id="form-error" class="error" role="alert"></p><div class="dialog-actions"><button id="remove" type="button" class="text-button">移除游戏</button><span></span><button type="button" data-close="editor">取消</button><button type="submit" class="primary">保存</button></div></form></dialog>
+  <dialog id="preferences"><h2>设置</h2><fieldset><legend>新游戏窗口</legend><label class="choice"><input type="radio" name="display" id="windowed" checked> 窗口模式</label><label class="choice"><input type="radio" name="display" id="full"> 直接全屏 <kbd>F11 退出</kbd></label></fieldset><small id="version" class="app-version"></small><div class="dialog-actions"><button data-close="preferences" class="primary">完成</button></div></dialog>
+  <dialog id="window-list"><h2>已打开窗口</h2><div id="running"></div><div class="dialog-actions"><button data-close="window-list">完成</button></div></dialog>
+  <dialog id="confirm-remove"><h2>移除游戏？</h2><p>已打开的游戏窗口会继续运行。</p><div class="dialog-actions"><button data-close="confirm-remove">取消</button><button id="confirm-delete" class="primary">移除</button></div></dialog>
+  <dialog id="feedback"><h2>提示</h2><p id="feedback-message" role="alert"></p><div class="dialog-actions"><button data-close="feedback" class="primary">知道了</button></div></dialog>
+  <script src="renderer.js"></script>
+</body>
+</html>

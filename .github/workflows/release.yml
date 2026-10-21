@@ -1,0 +1,39 @@
+name: Draft Windows release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  draft:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Match tag to package version
+        shell: pwsh
+        run: |
+          $expected = 'v' + (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne $expected) { throw 'Tag and package version differ' }
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:integration
+      - run: npm run test:persistence
+      - run: npm run audit:public
+      - run: npm run package
+      - name: Create draft prerelease with assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME dist/CloudGameHub-*-win-x64.zip dist/SHA256SUMS.txt dist/package-audit.json --verify-tag --draft --prerelease --title "CloudGameHub $env:GITHUB_REF_NAME" --notes-file dist/RELEASE_NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw 'Draft release creation failed' }

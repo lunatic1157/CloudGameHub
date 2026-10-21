@@ -1,0 +1,7 @@
+{
+  "version": "45.0.0",
+  "source": "https://github.com/electron/electron/releases/tag/v45.0.0",
+  "checksums": {
+    "electron-v45.0.0-win32-x64.zip": "ae53887a23bb640369c93dbd38c408a2af5c0deb86f2fa76c6c244cb444b7f47"
+  }
+}

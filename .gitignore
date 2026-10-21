@@ -1,0 +1,27 @@
+node_modules/
+app/
+dist/
+out/
+data/
+logs/
+work/
+*.log
+.env
+.env.*
+!.env.example
+output/
+bin/
+obj/
+*.user
+*.dmp
+*.zip
+.vs/
+
+# Local research and historical notes; excluded from public release material.
+config/games.research.json
+probes/
+docs/RESEARCH_PLAN_v01.md
+docs/SPEC_v02.md
+docs/TECH_DECISION.md
+docs/VALIDATION.md
+docs/evidence/
