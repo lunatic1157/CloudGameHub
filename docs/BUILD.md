@@ -16,12 +16,13 @@ npm start
 ```powershell
 npm test
 npm run test:integration
+npm run test:keyboard
 npm run test:persistence
 npm run test:chrome
 npm run test:ui
 ```
 
-模型测试检查配置与快捷键规则。集成测试使用本地模拟站点，验证活页转移、弹窗、SSE/WebRTC、会话共享、窗口生命周期和 Esc/F11。持久化测试在四次独立进程中验证 Cookie、localStorage、IndexedDB 恢复与退出。
+模型测试检查配置和图标缓存。集成测试使用本地模拟站点，验证活页转移、弹窗、SSE/WebRTC、会话共享、窗口生命周期和 Esc/F11。键盘测试验证可信的按下／抬起事件、组合键修饰符，以及页面、导航、缩放和窗口保持不变。持久化测试在四次独立进程中验证 Cookie、localStorage、IndexedDB 恢复与退出。
 
 `test:chrome` 在当前 Windows 显示缩放下，仅捕获测试窗口，比较原生按钮和网页窗口栏的底色与高度。`test:ui` 匿名打开两款官网检查图标和布局，不登录、不进入实际云游戏；测试游戏不会加入默认列表。
 
@@ -41,7 +42,7 @@ npm run package
 `config/electron-checksums.json` 固定 Windows x64 运行时 ZIP 的官方 SHA-256，缓存也必须通过校验。更新 Electron 时一起从官方 Release 核对版本与摘要，不关闭校验来处理网络问题。
 
 - `app/CloudGameHub-win32-x64/`：便携程序目录。
-- `dist/CloudGameHub-0.1.0-win-x64.zip`：下载包。
+- `dist/CloudGameHub-0.1.1-win-x64.zip`：下载包。
 - `dist/SHA256SUMS.txt`：下载校验。
 - `dist/package-audit.json`：版本与白名单审计摘要。
 

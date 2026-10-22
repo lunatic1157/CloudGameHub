@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');const os=require('node:os');const path=require('node:path');
-const {Store,validUrl,blockedShortcut}=require('../src/model');
+const {Store,validUrl}=require('../src/model');
 test('blank catalog, import/edit/remove and display settings survive restart',()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'cgh-store-'));
   try {
@@ -19,13 +19,6 @@ test('reject non-HTTPS, embedded credentials, dangerous protocols and invalid co
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'cgh-corrupt-'));const file=path.join(root,'catalog.json');
   try {fs.writeFileSync(file,'{bad');assert.throws(()=>new Store(root));assert.equal(fs.readFileSync(file,'utf8'),'{bad');}
   finally {fs.rmSync(root,{recursive:true,force:true});}
-});
-test('suppress browser shortcuts while keeping clipboard, IME, escape and OS switching',()=>{
-  const key=(key,extra={})=>blockedShortcut({key,...extra});
-  for(const k of ['r','l','+','-','0','p']) assert.equal(key(k,{control:true}),true);
-  for(const k of ['c','v','x','a','z']) assert.equal(key(k,{control:true}),false);
-  assert.equal(key('F5'),true);assert.equal(key('F12'),true);
-  assert.equal(key('Escape'),false);assert.equal(key('Tab',{alt:true}),false);assert.equal(key('Process'),false);
 });
 test('favicon cache survives restart and name edits but cannot cross website origins',()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'cgh-icons-'));

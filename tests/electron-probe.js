@@ -10,6 +10,7 @@ async function run(api){
   if(process.env.CGH_PROBE_MODE?.startsWith('persist-'))return require('./electron-persistence').run(api);
   if(process.env.CGH_PROBE_MODE==='ui')return require('./ui-probe').run(api);
   if(process.env.CGH_PROBE_MODE==='chrome')return require('./chrome-probe').run(api);
+  if(process.env.CGH_PROBE_MODE==='keyboard')return require('./keyboard-probe').run(api);
   for(const evt of ['hide','show','minimize','close']) launcher.on(evt,()=>fs.appendFileSync(path.join(root,'visibility.txt'),`${evt}: ${new Error().stack}\n`));
   await pause(500);
   check('first run: empty catalog',store.data.games.length===0);

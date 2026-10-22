@@ -62,12 +62,4 @@ class Store {
     game.icon=icon;this.save();return true;
   }
 }
-function blockedShortcut(input) {
-  const key = input.key.toLowerCase();
-  if (['f5', 'f12', 'browserback', 'browserforward'].includes(key)) return true;
-  if (input.alt && ['left', 'right', 'home'].includes(key)) return true;
-  if (!input.control && !input.meta) return false;
-  return ['r', 'l', 'n', 't', 'w', 'p', 's', 'o', 'f', 'h', 'j', 'u', '+', '-', '=', '0', 'add', 'subtract'].includes(key)
-    || (!!input.shift && ['i', 'j', 'c'].includes(key));
-}
-module.exports = { Store, validUrl, gameInput, blockedShortcut, validIcon };
+module.exports = { Store, validUrl, gameInput, validIcon };

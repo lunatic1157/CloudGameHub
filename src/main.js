@@ -2,7 +2,7 @@
 const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, powerSaveBlocker } = require('electron');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { Store, blockedShortcut } = require('./model');
+const { Store } = require('./model');
 const { fetchIcon } = require('./icons');
 
 // Test-only roots and HTTP endpoints cannot be enabled in a distributed build.
@@ -89,6 +89,9 @@ async function updateIcon(record, candidates) {
 }
 function showLauncher() { if (live(launcher)) { launcher.show(); launcher.restore(); launcher.focus(); } }
 function bindKeys(wc, owner) {
+  // Keep menu accelerators out of gameplay without suppressing DOM keyboard
+  // events. Browser commands belong to the application menu, which is removed.
+  wc.setIgnoreMenuShortcuts(true);
   wc.on('before-input-event', (event, input) => {
     const win = owner();
     if (input.type !== 'keyDown') return;
@@ -96,8 +99,7 @@ function bindKeys(wc, owner) {
       event.preventDefault(); if (live(win)) win.setFullScreen(!win.isFullScreen()); return;
     }
     if (input.control && input.shift && input.key.toLowerCase() === 'l') { event.preventDefault(); showLauncher(); return; }
-    // Do not consume Esc, clipboard operations, Alt+Tab, IME, or ordinary game keys.
-    if (blockedShortcut(input)) event.preventDefault();
+    // All remaining keys reach the official page, including Ctrl combinations.
   });
 }
 function createSession(gameId) {

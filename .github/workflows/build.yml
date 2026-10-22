@@ -17,6 +17,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run test:integration
+      - run: npm run test:keyboard
       - run: npm run test:persistence
       - run: npm run audit:public
       - run: npm run package
