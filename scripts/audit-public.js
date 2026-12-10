@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('no
 const repo=path.resolve(__dirname,'..');
 const files=execFileSync('git',['ls-files','--cached','-z'],{cwd:repo,encoding:'utf8'}).split('\0').filter(Boolean);
 if(!files.length)throw Error('Stage the intended public files before running the publication audit.');
-const allowed=/^(src\/|tests\/|scripts\/|\.github\/|config\/electron-checksums\.json$|docs\/(screenshots\/[^/]+\.png$|releases\/v[\d.]+\.md$|(?:BUILD|USER_GUIDE|COMPATIBILITY|DEPENDENCIES)\.md$)|(?:README|SECURITY|CONTRIBUTING|CHANGELOG)\.md$|LICENSE$|package(?:-lock)?\.json$|\.gitignore$|\.gitattributes$)/;
+const allowed=/^(src\/|tests\/|scripts\/|installer\/|\.github\/|config\/electron-checksums\.json$|docs\/(screenshots\/[^/]+\.png$|releases\/v[\d.]+\.md$|(?:BUILD|USER_GUIDE|COMPATIBILITY|DEPENDENCIES)\.md$)|(?:README|SECURITY|CONTRIBUTING|CHANGELOG)\.md$|LICENSE$|package(?:-lock)?\.json$|\.gitignore$|\.gitattributes$)/;
 const errors=[];let links=0;
 for(const file of files){
  if(!allowed.test(file))errors.push('Unexpected public file: '+file);
