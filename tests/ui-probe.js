@@ -56,7 +56,7 @@ async function run(api){
   check('native maximize updates webpage bounds',fits);
   launcher.unmaximize();launcher.setSize(1280,850);await pause(200);
   await launcher.webContents.executeJavaScript("document.getElementById('settings').click()");await pause(200);
-  check('settings show version without local data section',await launcher.webContents.executeJavaScript("document.getElementById('version').textContent==='CloudGameHub 0.1.0'&&!document.getElementById('data-root')&&!document.querySelector('#preferences details')"));
+  check('settings show version without local data section',await launcher.webContents.executeJavaScript(`document.getElementById('version').textContent==='CloudGameHub ${require('../package.json').version}'&&!document.getElementById('data-root')&&!document.querySelector('#preferences details')`));
   await capture(launcher,path.join(root,'05-settings.png'));
   await launcher.webContents.executeJavaScript("document.querySelector('[data-close=preferences]').click()");await pause(200);
   launcher.minimize();await pause(150);check('native minimize remains available',launcher.isMinimized());launcher.restore();await pause(150);check('native restore retains launcher',launcher.isVisible()&&!launcher.isMinimized());

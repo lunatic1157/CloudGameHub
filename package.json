@@ -1,16 +1,19 @@
 {
   "name": "cloud-game-hub",
   "productName": "CloudGameHub",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Windows desktop host for official web cloud games",
   "license": "MIT",
   "main": "src/main.js",
-  "engines": { "node": ">=22.12" },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.js",
     "test:integration": "node scripts/run-probe.js",
+    "test:features": "node scripts/run-probe.js features",
     "test:keyboard": "node scripts/run-probe.js keyboard",
     "test:persistence": "node scripts/run-persistence.js",
     "test:ui": "node scripts/run-probe.js ui",
@@ -18,7 +21,11 @@
     "audit:public": "node scripts/audit-public.js",
     "icons": "node scripts/create-icon.js",
     "probe:official": "node scripts/run-probe.js official",
-    "package": "node scripts/package.js"
+    "package": "node scripts/package.js",
+    "package:installer": "node scripts/package-installer.js"
   },
-  "devDependencies": { "electron": "45.0.0", "@electron/packager": "20.3.0" }
+  "devDependencies": {
+    "electron": "45.0.0",
+    "@electron/packager": "20.3.0"
+  }
 }

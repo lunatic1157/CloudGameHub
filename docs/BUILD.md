@@ -33,6 +33,7 @@ npm run test:ui
 ```powershell
 npm run icons
 npm run package
+npm run package:installer   # 可选：需要本机安装 Inno Setup 6
 ```
 
 `icons` 从 `src/ui/assets/cloud.svg` 生成 PNG 与多尺寸 ICO。图标为纯黑线条、透明背景、断开的云形轮廓。
@@ -42,9 +43,12 @@ npm run package
 `config/electron-checksums.json` 固定 Windows x64 运行时 ZIP 的官方 SHA-256，缓存也必须通过校验。更新 Electron 时一起从官方 Release 核对版本与摘要，不关闭校验来处理网络问题。
 
 - `app/CloudGameHub-win32-x64/`：便携程序目录。
-- `dist/CloudGameHub-0.1.1-win-x64.zip`：下载包。
-- `dist/SHA256SUMS.txt`：下载校验。
+- `dist/CloudGameHub-0.2.0-win-x64.zip`：下载包。
+- `dist/CloudGameHub-0.2.0-setup.exe`：Inno Setup 安装包（可选产物，需本机 `ISCC.exe`）。
+- `dist/SHA256SUMS.txt`：下载校验（包含已产出的全部文件）。
 - `dist/package-audit.json`：版本与白名单审计摘要。
+
+安装包只是用 Inno Setup 把 `app/CloudGameHub-win32-x64/` 包一层：脚本在 `installer/CloudGameHub.iss`，`scripts/package-installer.js` 负责查找 `ISCC.exe`（可用环境变量 `INNO_SETUP` 指定路径）、传入版本号并追加 SHA-256。它使用英文安装向导、默认安装到当前用户目录（`PrivilegesRequired=lowest`，不弹 UAC），不写注册表启动项；卸载默认保留 `%APPDATA%/CloudGameHub` 里的列表和登录资料。找不到 Inno Setup 时脚本会明确报错，不影响便携 ZIP 的构建。
 
 打包覆盖同名本机产物，先关闭该目录中的旧 EXE。当前未签名；签名版由维护者配置自己的证书，不在仓库存放密钥。
 

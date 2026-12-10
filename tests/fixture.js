@@ -30,6 +30,7 @@ async function fixture() {
     if(req.url==='/events'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});const t=setInterval(()=>res.write('data: tick\n\n'),100);connections.add(res);req.on('close',()=>{clearInterval(t);connections.delete(res)});return;}
     if(req.url==='/auth'){let body='';req.on('data',b=>body+=b);req.on('end',()=>{res.writeHead(200,{'Content-Type':'text/html'});res.end('<title>Auth fixture</title><p>POST received</p><script>window.received='+JSON.stringify(body)+'; window.opener.postMessage(window.received, location.origin)</script>')});return;}
     if(req.url==='/favicon.ico'){res.writeHead(204);res.end();return;}
+    if(req.url==='/releases'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify([{tag_name:'v9.9.9',draft:false,prerelease:true,html_url:'https://github.com/lunatic1157/CloudGameHub/releases/tag/v9.9.9',published_at:'2026-12-10T00:00:00Z'},{tag_name:'v9.9.8',draft:true,html_url:'https://github.com/lunatic1157/CloudGameHub/releases/tag/v9.9.8'}]));return;}
     loads++;res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(html);
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

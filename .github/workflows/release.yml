@@ -7,7 +7,7 @@ permissions:
 jobs:
   draft:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -25,16 +25,35 @@ jobs:
           if ($env:GITHUB_REF_NAME -ne $expected) { throw 'Tag and package version differ' }
       - run: npm ci
       - run: npm test
+      - run: npm run test:features
       - run: npm run test:integration
       - run: npm run test:keyboard
       - run: npm run test:persistence
       - run: npm run audit:public
       - run: npm run package
+      - name: Install Inno Setup (best effort)
+        shell: pwsh
+        continue-on-error: true
+        run: choco install innosetup --no-progress -y
+      - name: Build installer when ISCC is available
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $candidates = @(
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          )
+          if ($candidates | Where-Object { Test-Path $_ }) { npm run package:installer } else { Write-Host 'ISCC.exe not found; skipping the optional installer.' }
       - name: Create draft prerelease with assets
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create $env:GITHUB_REF_NAME dist/CloudGameHub-*-win-x64.zip dist/SHA256SUMS.txt dist/package-audit.json --verify-tag --draft --prerelease --title "CloudGameHub $env:GITHUB_REF_NAME" --notes-file dist/RELEASE_NOTES.md
+          $assets = @(Get-ChildItem dist -Filter 'CloudGameHub-*-win-x64.zip' | ForEach-Object { $_.FullName })
+          $setup = Get-ChildItem dist -Filter 'CloudGameHub-*-setup.exe' -ErrorAction SilentlyContinue
+          if ($setup) { $assets += $setup.FullName }
+          $assets += @('dist/SHA256SUMS.txt', 'dist/package-audit.json')
+          gh release create $env:GITHUB_REF_NAME @assets --verify-tag --draft --prerelease --title "CloudGameHub $env:GITHUB_REF_NAME" --notes-file dist/RELEASE_NOTES.md
           if ($LASTEXITCODE -ne 0) { throw 'Draft release creation failed' }
