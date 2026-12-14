@@ -5,7 +5,7 @@ async function run(){
   const server=await fixture();const electron=require('electron');const phases=[];
   try{
     for(const phase of ['persist-write','persist-read','persist-logout','persist-check-logout']){
-      const env={...process.env,CGH_PROBE:'1',CGH_PROBE_ROOT:root,CGH_PROBE_MODE:phase,CGH_FIXTURE_URL:server.url};delete env.ELECTRON_RUN_AS_NODE;
+      const env={...process.env,CGH_PROBE:'1',CGH_PROBE_ROOT:root,CGH_PROBE_MODE:phase,CGH_FIXTURE_URL:server.url,CGH_PROBE_SKIP_NOTICE:'1'};delete env.ELECTRON_RUN_AS_NODE;
       await new Promise((resolve,reject)=>{
         const child=spawn(electron,['.'],{env,stdio:'inherit',windowsHide:true});
         const timer=setTimeout(()=>{child.kill();reject(new Error('Persistence phase timed out: '+phase));},45000);

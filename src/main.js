@@ -2,10 +2,13 @@
 const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, powerSaveBlocker, net } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { Store, effectiveSingleSession, compareVersions } = require('./model');
 const { fetchIcon, readLocalIcon, pngDataUrlToIcoBuffer } = require('./icons');
 const { normalizeGameId, parseLaunchArgs, buildShortcutArgs, cleanShortcutGameName, shortcutFileName } = require('./launch-routing');
+const { NOTICE_VERSION, noticeNeeded } = require('./notice');
 
 // Test-only roots and HTTP endpoints cannot be enabled in a distributed build.
 const probe = !app.isPackaged && process.env.CGH_PROBE === '1';
@@ -22,6 +25,7 @@ app.setPath('crashDumps', path.join(root, 'crashes'));
 app.setAppUserModelId('org.cloudgamehub.desktop');
 
 const uiFile = path.join(__dirname, 'ui', 'index.html');
+const noticeFile = path.join(__dirname, 'ui', 'notice.html');
 const preload = path.join(__dirname, 'preload.js');
 const BAR_HEIGHT = 40, RAIL_WIDTH = 64;
 const RELEASES_PAGE = 'https://github.com/lunatic1157/CloudGameHub/releases';
@@ -45,6 +49,10 @@ let launcherMode = 'never-shown';
 let appStarted = false;
 let routeBusy = false;
 let activeRailMenu = null;
+let noticeWindow = null;
+let noticeWindowMode = '';
+let noticeGate = null;
+let dataOperationBusy = false;
 const pendingRoutes = [];
 
 function say(message) { notice = message; publish(); }
@@ -101,6 +109,7 @@ function snapshot(host) {
     pageOrigin: record ? originOf(record.view.webContents.getURL()) : '',
     windows: [...games.values()].map(h => ({ id: h.id, gameId: h.record.game.id, name: h.record.game.name })),
     canCreateShortcut: process.platform === 'win32',
+    dataPath: root,
     notice,
     version: app.getVersion()
   };
@@ -178,6 +187,122 @@ function showLauncher(preferredGameId = null) {
   launcher.restore();
   launcher.focus();
   if (store) publish();
+}
+
+function setupNoticeProbeControl(win) {
+  const dir = process.env.CGH_PROBE_NOTICE_CONTROL;
+  if (!probe || !dir) return;
+  const readyFile = path.join(dir, 'notice-probe-ready.json');
+  const actionFile = path.join(dir, 'notice-probe-action.txt');
+  let stopped = false;
+  let timer = null;
+  const stop = () => {
+    stopped = true;
+    if (timer) clearInterval(timer);
+    timer = null;
+  };
+  win.once('closed', stop);
+  win.webContents.once('did-finish-load', () => {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(readyFile, JSON.stringify({
+        shownAt: Date.now(), mode: noticeWindowMode,
+        launcherVisible: live(launcher) && launcher.isVisible(), drafts: drafts.size, hosts: games.size
+      }));
+      const shot = process.env.CGH_PROBE_NOTICE_SHOT;
+      if (shot) {
+        setTimeout(() => {
+          if (!live(win)) return;
+          win.webContents.capturePage().then(image => {
+            try { fs.mkdirSync(path.dirname(shot), { recursive: true }); fs.writeFileSync(shot, image.toPNG()); } catch {}
+          }).catch(() => {});
+        }, 250);
+      }
+    } catch {}
+    timer = setInterval(() => {
+      if (stopped) return;
+      let action = '';
+      try { action = fs.readFileSync(actionFile, 'utf8').trim(); } catch { return; }
+      if (action !== 'accept' && action !== 'decline') return;
+      stop();
+      try { handleNoticeDecision({ action }); }
+      catch (error) {
+        try { fs.writeFileSync(path.join(dir, 'notice-probe-error.txt'), String(error.stack || error)); } catch {}
+      }
+    }, 50);
+    if (timer.unref) timer.unref();
+  });
+}
+
+function openNoticeWindow(mode) {
+  const win = new BrowserWindow({
+    width: 760, height: 680, minWidth: 560, minHeight: 420, show: false,
+    title: 'CloudGameHub 使用前说明', autoHideMenuBar: true,
+    icon: chrome.icon, backgroundColor: '#f7f7f5',
+    webPreferences: { ...secure, preload }
+  });
+  win.setMenu(null);
+  noticeWindow = win;
+  noticeWindowMode = mode;
+  win.on('closed', () => {
+    if (noticeWindow === win) {
+      noticeWindow = null;
+      noticeWindowMode = '';
+    }
+    if (noticeGate && noticeGate.win === win) {
+      const gate = noticeGate;
+      noticeGate = null;
+      gate.resolve(Boolean(gate.accepted));
+    }
+  });
+  if (probe && mode === 'gate') setupNoticeProbeControl(win);
+  win.once('ready-to-show', () => { if (live(win)) win.show(); });
+  win.loadFile(noticeFile, { query: { mode } }).catch(() => { if (live(win)) win.close(); });
+  return win;
+}
+
+function showNoticeGate() {
+  if (noticeGate) throw new Error('首次使用说明已在显示');
+  return new Promise(resolve => {
+    const win = openNoticeWindow('gate');
+    noticeGate = { win, resolve, accepted: false };
+  });
+}
+
+function showNoticeReview() {
+  if (noticeGate) throw new Error('请先完成首次使用说明');
+  if (live(noticeWindow)) {
+    noticeWindow.show();
+    noticeWindow.focus();
+    return;
+  }
+  openNoticeWindow('review');
+}
+
+function handleNoticeDecision(payload) {
+  if (!live(noticeWindow)) throw new Error('使用前说明窗口已关闭');
+  const action = payload?.action;
+  if (action === 'accept') {
+    if (!noticeGate || noticeGate.win !== noticeWindow) throw new Error('当前窗口不能接受首次使用说明');
+    if (noticeGate.accepted) return { accepted: true };
+    const previous = store.data.settings.noticeAcceptedVersion;
+    try {
+      store.data.settings.noticeAcceptedVersion = NOTICE_VERSION;
+      store.save();
+    } catch (error) {
+      store.data.settings.noticeAcceptedVersion = previous;
+      throw new Error(`无法保存说明确认状态：${error.message}`);
+    }
+    noticeGate.accepted = true;
+    noticeWindow.close();
+    return { accepted: true };
+  }
+  if (action === 'decline' || action === 'close') {
+    if (action === 'decline' && !noticeGate) throw new Error('当前窗口不能退出首次使用说明');
+    noticeWindow.close();
+    return { closed: true };
+  }
+  throw new Error('未知的说明操作');
 }
 
 function bindKeys(wc, owner, revealGameId = null) {
@@ -375,14 +500,14 @@ function openHostWindow(record, { forceFullscreen = false, replaceDraft = true, 
       powerSaveBlocker.stop(blocker);
       blocker = undefined;
     }
-    if (host.reloadOnClose && !quitting && live(launcher)) {
+    if (host.reloadOnClose && !quitting && !dataOperationBusy && live(launcher)) {
       const stillThere = store.data.games.find(g => g.id === record.game.id);
       if (stillThere && !drafts.has(stillThere.id) && !runningHostFor(stillThere.id)) {
         selected = stillThere.id;
         makeDraft(stillThere);
       }
     }
-    if (!quitting) {
+    if (!quitting && !dataOperationBusy) {
       if (launcherMode === 'never-shown') {
         if (!games.size) app.quit();
       } else if (live(launcher) && !launcher.isVisible()) {
@@ -678,10 +803,10 @@ async function applyLaunchRoute(route, source) {
 }
 
 async function drainLaunchQueue() {
-  if (routeBusy || !appStarted) return;
+  if (routeBusy || !appStarted || dataOperationBusy) return;
   routeBusy = true;
   try {
-    while (pendingRoutes.length && !quitting) {
+    while (pendingRoutes.length && !quitting && !dataOperationBusy) {
       const item = pendingRoutes.shift();
       try {
         await applyLaunchRoute(item.route, item.source);
@@ -737,15 +862,189 @@ function closeRailMenu() {
   if (activeRailMenu && live(launcher)) activeRailMenu.closePopup(launcher);
 }
 
+function recordProbeOpen(kind, target) {
+  if (!probe || !process.env.CGH_PROBE_OPEN_RECORD) return;
+  try {
+    fs.appendFileSync(process.env.CGH_PROBE_OPEN_RECORD, JSON.stringify({ kind, path: target, at: Date.now() }) + '\n');
+  } catch {}
+}
+
+function waitForHostClosed(host) {
+  if (!host || !host.win || host.win.isDestroyed()) return Promise.resolve();
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    host.win.once('closed', finish);
+    try { host.win.close(); }
+    catch { finish(); }
+  });
+}
+
+async function closeGameSurfacesForDataOperation() {
+  for (const host of [...games.values()]) await waitForHostClosed(host);
+  for (const [gameId, record] of [...drafts.entries()]) {
+    try { launcher.contentView.removeChildView(record.view); } catch {}
+    drafts.delete(gameId);
+    dispose(record);
+  }
+  drafts.clear();
+  layout();
+  publish();
+}
+
+function gameSessionIdsForCleanup() {
+  const ids = new Set(store.data.games.map(game => game.id));
+  for (const id of gameSessions.keys()) ids.add(id);
+  try {
+    const parts = path.join(root, 'browser', 'Partitions');
+    for (const entry of fs.readdirSync(parts, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith('cgh-game-')) continue;
+      const id = normalizeGameId(entry.name.slice('cgh-game-'.length));
+      if (id) ids.add(id);
+    }
+  } catch {}
+  return [...ids];
+}
+
+async function clearGameSessionData() {
+  const ids = gameSessionIdsForCleanup();
+  const failures = [];
+  for (const id of ids) {
+    try {
+      const ses = createSession(id);
+      await ses.clearData();
+      await ses.clearAuthCache();
+      await ses.clearCache();
+      ses.flushStorageData();
+    } catch (error) {
+      failures.push({ id, message: error.message || String(error) });
+    }
+  }
+  return { ids, failures };
+}
+
+function restoreAfterDataOperation(previousSelected) {
+  if (!store.data.games.length) {
+    selected = null;
+    layout();
+    publish();
+    return;
+  }
+  const target = previousSelected && store.data.games.some(g => g.id === previousSelected)
+    ? previousSelected
+    : store.data.games[0].id;
+  selected = target;
+  select(target);
+}
+
+async function openDataDirectory() {
+  if (probe) {
+    recordProbeOpen('data-directory', root);
+    return { opened: true, path: root };
+  }
+  if (!fs.existsSync(root)) fs.mkdirSync(root, { recursive: true });
+  const error = await shell.openPath(root);
+  if (error) throw new Error(`无法打开数据目录：${error}`);
+  return { opened: true, path: root };
+}
+
+async function clearLoginData() {
+  if (dataOperationBusy) throw new Error('正在处理数据，请稍候');
+  dataOperationBusy = true;
+  if (probe && process.env.CGH_PROBE_DATA_DELAY) {
+    const delay = Number(process.env.CGH_PROBE_DATA_DELAY);
+    if (Number.isFinite(delay) && delay > 0) await new Promise(resolve => setTimeout(resolve, Math.min(delay, 10000)));
+  }
+  const previous = selected;
+  let result = null;
+  let failure = null;
+  try {
+    await closeGameSurfacesForDataOperation();
+    result = await clearGameSessionData();
+    if (result.failures.length) {
+      throw new Error(`有 ${result.failures.length} 个游戏分区未能清除（${result.failures[0].id}）：${result.failures[0].message}`);
+    }
+    restoreAfterDataOperation(previous);
+  } catch (error) {
+    failure = error;
+    try { restoreAfterDataOperation(previous); } catch {}
+  } finally {
+    dataOperationBusy = false;
+    if (appStarted && !quitting) {
+      drainLaunchQueue().catch(error => dialog.showErrorBox('启动失败', error.message || String(error)));
+    }
+  }
+  if (failure) throw new Error(`清除登录与缓存失败：${failure.message || failure}`);
+  return { clearedSessions: result.ids.length };
+}
+
+function spawnResetHelper() {
+  const source = path.join(__dirname, 'reset-helper.js');
+  const copy = path.join(os.tmpdir(), `cloudgamehub-reset-${randomUUID()}.js`);
+  fs.copyFileSync(source, copy);
+  const child = spawn(process.execPath, [copy, String(process.pid), root], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    detached: true, stdio: 'ignore', windowsHide: true
+  });
+  child.on('error', () => {});
+  child.unref();
+  return child;
+}
+
+async function openProgramDirectoryForReset() {
+  const programDir = path.dirname(process.execPath);
+  if (probe) {
+    recordProbeOpen('program-directory', programDir);
+    return { opened: true, path: programDir };
+  }
+  const error = await shell.openPath(programDir);
+  if (error) throw new Error(`无法打开程序所在目录（${programDir}）：${error}`);
+  return { opened: true, path: programDir };
+}
+
+async function resetAllData() {
+  if (dataOperationBusy) throw new Error('正在处理数据，请稍候');
+  dataOperationBusy = true;
+  const previous = selected;
+  try {
+    await closeGameSurfacesForDataOperation();
+    const result = await clearGameSessionData();
+    if (result.failures.length) {
+      throw new Error(`有 ${result.failures.length} 个游戏分区未能清除（${result.failures[0].id}）：${result.failures[0].message}`);
+    }
+    await openProgramDirectoryForReset();
+    spawnResetHelper();
+    setTimeout(() => { if (!quitting) app.quit(); }, 200);
+    return { resetting: true };
+  } catch (error) {
+    dataOperationBusy = false;
+    try { restoreAfterDataOperation(previous); } catch {}
+    if (appStarted && !quitting) {
+      drainLaunchQueue().catch(error => dialog.showErrorBox('启动失败', error.message || String(error)));
+    }
+    throw new Error(`完全重置未完成：${error.message || error}`);
+  }
+}
+
 function registerIPC() {
   ipcMain.handle('hub:command', async (event, command, payload) => {
     try {
       const host = [...games.values()].find(h => h.win.webContents === event.sender);
       const isLauncher = live(launcher) && event.sender === launcher.webContents;
-      if ((!host && !isLauncher) || event.senderFrame !== event.sender.mainFrame || !event.senderFrame.url.startsWith('file:')) {
+      const isNotice = live(noticeWindow) && event.sender === noticeWindow.webContents;
+      if ((!host && !isLauncher && !isNotice) || event.senderFrame !== event.sender.mainFrame || !event.senderFrame.url.startsWith('file:')) {
         throw new Error('拒绝非本地界面调用');
       }
+      if (isNotice) {
+        if (command === 'noticeDecision') return { ok: true, data: handleNoticeDecision(payload) };
+        throw new Error('说明窗口不支持该操作');
+      }
       if (command === 'state') return { ok: true, data: snapshot(host) };
+      if (dataOperationBusy) throw new Error('正在处理本机数据，请稍候');
       if (command === 'showLauncher') { showLauncher(host?.record?.game.id); return { ok: true }; }
       if (host) {
         if (command === 'fullscreen') host.win.setFullScreen(!host.win.isFullScreen());
@@ -754,6 +1053,10 @@ function registerIPC() {
       } else {
         switch (command) {
           case 'overlay': overlay = payload === true; layout(); break;
+          case 'showNotice': showNoticeReview(); return { ok: true };
+          case 'openDataDirectory': return { ok: true, data: await openDataDirectory() };
+          case 'clearLoginData': return { ok: true, data: await clearLoginData() };
+          case 'resetAllData': return { ok: true, data: await resetAllData() };
           case 'openRailMenu': {
             const data = await openRailMenu(payload);
             return { ok: true, data };
@@ -992,6 +1295,14 @@ async function start() {
   });
   launcher.on('closed', () => { launcher = null; });
   await launcher.loadFile(uiFile);
+  if (!(probe && process.env.CGH_PROBE_SKIP_NOTICE === '1') && noticeNeeded(store.data.settings)) {
+    const accepted = await showNoticeGate();
+    if (!accepted) {
+      if (!quitting) app.quit();
+      return;
+    }
+    if (quitting) return;
+  }
   appStarted = true;
   pendingRoutes.unshift({ route: parseLaunchArgs(process.argv), source: 'cold' });
   await drainLaunchQueue();
@@ -1001,7 +1312,9 @@ async function start() {
       app, store, select, drafts, games, launchRecord, launcher, publish, layout,
       root, createSession, flushSessions, createShortcut, checkUpdate, readLocalIcon,
       applyLaunchRoute, launchShortcutGame, queueLaunchRoute, openRailMenu, showLauncher, snapshot,
-      closeRailMenu, isRailMenuOpen: () => Boolean(activeRailMenu), getLauncherMode: () => launcherMode
+      closeRailMenu, isRailMenuOpen: () => Boolean(activeRailMenu), getLauncherMode: () => launcherMode,
+      clearLoginData, resetAllData, openDataDirectory, showNoticeReview,
+      getNoticeWindow: () => noticeWindow, getDataOperationBusy: () => dataOperationBusy
     };
     try { await require('../tests/electron-probe').run(api); }
     catch (e) { fs.writeFileSync(path.join(root, 'failure.txt'), e.stack); process.exitCode = 1; }

@@ -10,6 +10,7 @@ const {
   effectiveSingleSession,
   compareVersions
 } = require('../src/model');
+const { NOTICE_VERSION, acceptedNoticeVersion, noticeNeeded } = require('../src/notice');
 
 const sampleIcon = () =>
   'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '../src/ui/assets/cloud.png')).toString('base64');
@@ -159,4 +160,44 @@ test('compareVersions compares numeric segments, v prefix, and prerelease suffix
   assert.equal(compareVersions('0.2.0', '0.2.0-beta.1'), 1);
   assert.equal(compareVersions('0.2.0-beta.2', '0.2.0-beta.10'), -1);
   assert.equal(compareVersions('v0.2.0-rc.1', '0.2.0-beta.9'), 1);
+});
+
+test('notice acceptance version defaults safely for legacy settings and persists after acceptance', () => {
+  assert.equal(NOTICE_VERSION, 1);
+  assert.equal(acceptedNoticeVersion(undefined), 0);
+  assert.equal(acceptedNoticeVersion({ noticeAcceptedVersion: -1 }), 0);
+  assert.equal(acceptedNoticeVersion({ noticeAcceptedVersion: 1.5 }), 0);
+  assert.equal(acceptedNoticeVersion({ noticeAcceptedVersion: '1' }), 0);
+  assert.equal(noticeNeeded({}), true);
+  assert.equal(noticeNeeded({ noticeAcceptedVersion: NOTICE_VERSION }), false);
+  assert.equal(noticeNeeded({ noticeAcceptedVersion: NOTICE_VERSION + 3 }), false);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cgh-notice-'));
+  const freshRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cgh-notice-fresh-'));
+  try {
+    const legacyId = '33333333-3333-4333-8333-333333333333';
+    fs.writeFileSync(path.join(root, 'catalog.json'), JSON.stringify({
+      schemaVersion: 1,
+      games: [{ id: legacyId, name: '旧版游戏', url: 'https://example.com/cloud' }],
+      settings: { fullscreen: true }
+    }));
+    const store = new Store(root);
+    assert.equal(store.data.settings.fullscreen, true);
+    assert.equal(store.data.settings.noticeAcceptedVersion, 0);
+    assert.equal(store.data.games.length, 1);
+    assert.equal(store.data.games[0].id, legacyId);
+    store.data.settings.noticeAcceptedVersion = NOTICE_VERSION;
+    store.save();
+    const reloaded = new Store(root);
+    assert.equal(reloaded.data.settings.noticeAcceptedVersion, NOTICE_VERSION);
+    assert.equal(reloaded.data.settings.fullscreen, true);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8')).schemaVersion, 1);
+
+    const fresh = new Store(freshRoot);
+    assert.equal(fresh.data.settings.noticeAcceptedVersion, 0);
+    assert.equal(noticeNeeded(fresh.data.settings), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(freshRoot, { recursive: true, force: true });
+  }
 });

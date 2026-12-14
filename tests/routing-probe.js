@@ -212,7 +212,7 @@ async function host(api) {
 }
 
 function spawnProbe(root, args, extraEnv = {}) {
-  const env = { ...process.env, CGH_PROBE: '1', CGH_PROBE_ROOT: root, CGH_PROBE_MODE: 'routing', ...extraEnv };
+  const env = { ...process.env, CGH_PROBE: '1', CGH_PROBE_ROOT: root, CGH_PROBE_MODE: 'routing', CGH_PROBE_SKIP_NOTICE: '1', ...extraEnv };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(require('electron'), ['.', ...args], {
     cwd: APP_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true

@@ -9,6 +9,7 @@ let singleSessionTouched = false;
 let feedbackActionHandler = null;
 let press = null, drag = null, suppressClick = false, pendingState = null, refocusGameId = null;
 let pendingShortcut = null, shortcutBusy = false;
+let dataConfirmAction = null, dataConfirmStage = 0, dataConfirmBusy = false;
 
 async function command(name, payload, options = {}) {
   const result = await window.hub.command(name, payload);
@@ -410,6 +411,8 @@ function render(s) {
   $('full').checked = s.settings.fullscreen;
   $('windowed').checked = !s.settings.fullscreen;
   $('shortcut-section').hidden = !s.canCreateShortcut;
+  $('data-root').textContent = s.dataPath || '';
+  $('data-root').title = s.dataPath || '';
   $('version').textContent = `CloudGameHub ${s.version}`;
 
   $('windows').hidden = s.windows.length === 0;
@@ -467,7 +470,11 @@ $('settings').onclick = () => openDialog('preferences').catch(() => {});
 $('windows').onclick = () => openDialog('window-list').catch(() => {});
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => closeDialog(b.dataset.close).catch(() => {});
 for (const d of document.querySelectorAll('dialog')) {
-  d.addEventListener('cancel', event => { event.preventDefault(); closeDialog(d.id).catch(() => {}); });
+  d.addEventListener('cancel', event => {
+    event.preventDefault();
+    if (d.id === 'data-confirm' && dataConfirmBusy) return;
+    closeDialog(d.id).catch(() => {});
+  });
 }
 
 $('single-session').onchange = () => { singleSessionTouched = true; };
@@ -543,6 +550,102 @@ $('shortcut-form').onsubmit = async event => {
 $('shortcut-dialog').addEventListener('close', () => {
   pendingShortcut = null;
 });
+
+const DATA_CONFIRM_COPY = {
+  clearLogin: {
+    title: '清除登录与缓存？',
+    lead: '将关闭所有游戏窗口，并清除全部网页游戏的：',
+    items: ['登录态、Cookie 与验证数据', '站点存储（localStorage、IndexedDB 等）与 Service Worker', '网页缓存和其他会话数据'],
+    keep: '保留：游戏列表、游戏图标、设置、快捷方式和程序文件。清除后需要重新登录各游戏官网。',
+    confirmLabel: '确认清除登录与缓存'
+  },
+  resetAll: {
+    title: '完全重置 CloudGameHub？',
+    lead: '将关闭所有游戏窗口，并清除 CloudGameHub 的全部本机数据：',
+    items: ['全部登录资料、Cookie 与缓存', '游戏列表、游戏图标、设置与已接受的说明版本'],
+    keep: '不会删除：程序文件、桌面或开始菜单快捷方式、官方客户端或任何游戏文件。完成后程序会退出并打开程序所在目录；请自行删除程序文件夹。',
+    confirmLabel: '确认完全重置'
+  }
+};
+
+function resetDataConfirmState() {
+  dataConfirmAction = null;
+  dataConfirmStage = 0;
+  dataConfirmBusy = false;
+  $('data-confirm-next').disabled = false;
+  $('data-confirm-cancel').disabled = false;
+  $('data-confirm-error').textContent = '';
+}
+
+function openDataConfirm(action) {
+  const copy = DATA_CONFIRM_COPY[action];
+  if (!copy) return;
+  dataConfirmAction = action;
+  dataConfirmStage = 1;
+  dataConfirmBusy = false;
+  $('data-confirm-title').textContent = copy.title;
+  $('data-confirm-lead').textContent = copy.lead;
+  $('data-confirm-list').replaceChildren(...copy.items.map(text => {
+    const li = document.createElement('li');
+    li.textContent = text;
+    return li;
+  }));
+  $('data-confirm-keep').textContent = copy.keep;
+  $('data-confirm-step').textContent = '请确认上面的范围。';
+  $('data-confirm-error').textContent = '';
+  $('data-confirm-next').textContent = '继续';
+  $('data-confirm-next').disabled = false;
+  $('data-confirm-cancel').disabled = false;
+  openDialog('data-confirm').catch(() => {});
+}
+
+$('data-confirm-next').onclick = async () => {
+  if (!dataConfirmAction || dataConfirmBusy) return;
+  if (dataConfirmStage === 1) {
+    dataConfirmStage = 2;
+    $('data-confirm-step').textContent = '再次确认：此操作不可撤销，确定继续？';
+    $('data-confirm-next').textContent = DATA_CONFIRM_COPY[dataConfirmAction].confirmLabel;
+    return;
+  }
+  const action = dataConfirmAction;
+  dataConfirmBusy = true;
+  $('data-confirm-next').disabled = true;
+  $('data-confirm-cancel').disabled = true;
+  $('data-confirm-error').textContent = '';
+  try {
+    if (action === 'clearLogin') {
+      await command('clearLoginData', null, { silent: true });
+      dataConfirmBusy = false;
+      dataConfirmAction = null;
+      dataConfirmStage = 0;
+      await closeDialog('data-confirm');
+      await closeDialog('preferences');
+      notify('已清除所有游戏的登录与缓存；游戏列表和设置已保留。');
+    } else {
+      await command('resetAllData', null, { silent: true });
+      $('data-confirm-step').textContent = '正在重置并退出…';
+    }
+  } catch (error) {
+    dataConfirmBusy = false;
+    $('data-confirm-next').disabled = false;
+    $('data-confirm-cancel').disabled = false;
+    $('data-confirm-error').textContent = error.message;
+  }
+};
+
+$('data-confirm-cancel').onclick = () => {
+  if (dataConfirmBusy) return;
+  resetDataConfirmState();
+  closeDialog('data-confirm').catch(() => {});
+};
+$('data-confirm').addEventListener('close', () => {
+  if (!dataConfirmBusy) resetDataConfirmState();
+});
+
+$('open-data-dir').onclick = () => { command('openDataDirectory').catch(() => {}); };
+$('view-notice').onclick = () => { command('showNotice').catch(() => {}); };
+$('clear-login-data').onclick = () => openDataConfirm('clearLogin');
+$('reset-all-data').onclick = () => openDataConfirm('resetAll');
 
 $('remove').onclick = async () => { $('editor').close(); await openDialog('confirm-remove'); };
 $('confirm-delete').onclick = async () => { await command('removeGame', editing); await closeDialog('confirm-remove'); };

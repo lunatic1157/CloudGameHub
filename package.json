@@ -19,6 +19,7 @@
     "test:ui": "node scripts/run-probe.js ui",
     "test:chrome": "node scripts/run-probe.js chrome",
     "test:routing": "node tests/routing-probe.js",
+    "test:trust": "node tests/trust-probe.js",
     "audit:public": "node scripts/audit-public.js",
     "icons": "node scripts/create-icon.js",
     "probe:official": "node scripts/run-probe.js official",

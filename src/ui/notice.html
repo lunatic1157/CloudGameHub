@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>CloudGameHub 使用前说明</title>
+  <link rel="icon" href="assets/cloud.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="notice-page">
+  <main class="notice-shell">
+    <header class="notice-head">
+      <img class="notice-mark" src="assets/cloud.svg" alt="" draggable="false">
+      <div><p class="notice-eyebrow">CloudGameHub</p><h1>使用前说明</h1></div>
+    </header>
+    <div class="notice-copy">
+      <p>CloudGameHub 是本地运行的第三方工具，与各游戏厂商及云游戏平台没有隶属、授权或合作关系。</p>
+      <p>程序只打开你自行添加的官方网页或本地程序；入口来源由你确认。</p>
+      <p>登录态、Cookie 和网页缓存由内置浏览器保存在本机 <code>%APPDATA%\CloudGameHub\browser</code>；游戏目录还保存游戏名称、网址或本地启动路径、图标与设置。CloudGameHub 没有账号系统，不保存密码，不读取、复制、导出或上传登录资料——登录资料由内置浏览器在本机维护；没有遥测，也不自动上传崩溃报告。</p>
+      <p>网络访问来自所加载的官网，以及你在设置里主动点击的 GitHub 更新检查。</p>
+      <p>各平台可能限制内置浏览器与并发登录，功能可能随官网更新失效。CloudGameHub 不绕过风控与验证码；账号与合规风险由你自行评估，不要在公共电脑保留登录状态。</p>
+      <p>本机数据可在“设置 → 安全与数据”中清除登录与缓存，或完全重置。</p>
+    </div>
+    <p id="notice-error" class="error" role="alert"></p>
+    <footer class="notice-actions">
+      <button id="notice-decline" type="button">退出</button>
+      <button id="notice-close" type="button" class="primary" hidden>关闭</button>
+      <button id="notice-accept" type="button" class="primary">我已了解并继续</button>
+    </footer>
+  </main>
+  <script src="notice.js"></script>
+</body>
+</html>

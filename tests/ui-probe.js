@@ -56,7 +56,8 @@ async function run(api){
   check('native maximize updates webpage bounds',fits);
   launcher.unmaximize();launcher.setSize(1280,850);await pause(200);
   await launcher.webContents.executeJavaScript("document.getElementById('settings').click()");await pause(200);
-  check('settings show version without local data section',await launcher.webContents.executeJavaScript(`document.getElementById('version').textContent==='CloudGameHub ${require('../package.json').version}'&&!document.getElementById('data-root')&&!document.querySelector('#preferences details')`));
+  const dataSettings=await launcher.webContents.executeJavaScript(`(()=>{const root=document.getElementById('data-root');return {version:document.getElementById('version').textContent,root:root?root.textContent:'',section:!!document.getElementById('data-section'),open:!!document.getElementById('open-data-dir'),clear:!!document.getElementById('clear-login-data'),reset:!!document.getElementById('reset-all-data'),notice:!!document.getElementById('view-notice'),details:!!document.querySelector('#preferences details')}})()`);
+  check('settings show version and the safety/data section',dataSettings.version===`CloudGameHub ${require('../package.json').version}`&&dataSettings.section&&dataSettings.root===api.root&&dataSettings.open&&dataSettings.clear&&dataSettings.reset&&dataSettings.notice&&!dataSettings.details);
   await capture(launcher,path.join(root,'05-settings.png'));
   await launcher.webContents.executeJavaScript("document.querySelector('[data-close=preferences]').click()");await pause(200);
   launcher.minimize();await pause(150);check('native minimize remains available',launcher.isMinimized());launcher.restore();await pause(150);check('native restore retains launcher',launcher.isVisible()&&!launcher.isMinimized());
