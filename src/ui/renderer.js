@@ -8,6 +8,7 @@ let state = {}, editing = null, railSignature = '', lastNotice = '';
 let singleSessionTouched = false;
 let feedbackActionHandler = null;
 let press = null, drag = null, suppressClick = false, pendingState = null, refocusGameId = null;
+let pendingShortcut = null, shortcutBusy = false;
 
 async function command(name, payload, options = {}) {
   const result = await window.hub.command(name, payload);
@@ -229,6 +230,11 @@ function bindRailItem(b, game) {
     if (suppressClick || drag) return;
     command('select', game.id).catch(() => {});
   };
+  b.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (drag) return;
+    openRailMenu(game, e.clientX, e.clientY).catch(() => {});
+  });
   b.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (drag || (state.games?.length || 0) < 2) return;
@@ -294,6 +300,44 @@ $('games').addEventListener('keydown', e => {
   command('reorder', { ids }).catch(() => { refocusGameId = null; });
 });
 
+$('games').addEventListener('keydown', e => {
+  if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+  const item = document.activeElement?.closest?.('.game-item');
+  if (!item || drag) return;
+  const game = (state.games || []).find(g => g.id === item.dataset.id);
+  if (!game) return;
+  e.preventDefault();
+  const rect = item.getBoundingClientRect();
+  openRailMenu(game, Math.round(rect.right), Math.round(rect.top + rect.height / 2)).catch(() => {});
+});
+
+async function openRailMenu(game, x, y) {
+  if (drag || !state.games?.some(g => g.id === game.id)) return;
+  const item = $('games').querySelector(`.game-item[data-id="${game.id}"]`);
+  item?.classList.add('context-target');
+  try {
+    const result = await command('openRailMenu', { gameId: game.id, x: Math.round(x), y: Math.round(y) });
+    if (result?.action === 'createShortcut') await openShortcutDialog(game.id, result.target);
+  } catch (error) {
+    // command() has already shown the error through the existing feedback dialog.
+  } finally {
+    item?.classList.remove('context-target');
+  }
+}
+
+async function openShortcutDialog(gameId, target) {
+  const game = (state.games || []).find(g => g.id === gameId);
+  if (!game) return;
+  pendingShortcut = { gameId, target };
+  $('shortcut-title').textContent = target === 'startMenu' ? '创建开始菜单快捷方式' : '创建桌面快捷方式';
+  $('shortcut-game').textContent = game.name;
+  const locate = document.querySelector('input[name="shortcut-mode"][value="locate"]');
+  if (locate) locate.checked = true;
+  $('shortcut-error').textContent = '';
+  $('shortcut-submit').disabled = false;
+  await openDialog('shortcut-dialog');
+}
+
 function render(s) {
   if (drag) { pendingState = s; return; }
   state = s;
@@ -329,7 +373,7 @@ function render(s) {
 
   const g = s.games.find(game => game.id === s.selected);
   const runningWindow = g ? s.windows.find(w => w.gameId === g.id) : null;
-  const showRunningPlaceholder = Boolean(g && g.exclusiveSession && runningWindow);
+  const showRunningPlaceholder = Boolean(g && !s.hasDraft && runningWindow);
   const showClosedPlaceholder = Boolean(g && !s.hasDraft && !runningWindow);
 
   $('empty').hidden = !!g;
@@ -339,7 +383,9 @@ function render(s) {
     $('placeholder-name').textContent = g.name;
     $('placeholder-status').textContent = showRunningPlaceholder ? '已在独立窗口中运行' : '游戏窗口已关闭';
     $('placeholder-detail').textContent = showRunningPlaceholder
-      ? '单会话模式已暂停启动器内预览，避免同一账号互相顶号。'
+      ? (g.exclusiveSession
+        ? '单会话模式已暂停启动器内预览，避免同一账号互相顶号。'
+        : '游戏正在独立窗口中运行，启动器没有重复加载页面。')
       : '点击下方按钮重新载入官网，本机登录状态已保留。';
     $('placeholder-focus').hidden = !showRunningPlaceholder;
     $('placeholder-stop-load').hidden = !showRunningPlaceholder;
@@ -466,6 +512,37 @@ $('game-form').onsubmit = async event => {
     $('form-error').textContent = error.message;
   }
 };
+
+$('shortcut-form').onsubmit = async event => {
+  event.preventDefault();
+  if (!pendingShortcut || shortcutBusy) return;
+  const pending = { ...pendingShortcut };
+  const checkedMode = document.querySelector('input[name="shortcut-mode"]:checked');
+  const mode = checkedMode?.value === 'silent' ? 'silent' : 'locate';
+  const submit = $('shortcut-submit');
+  shortcutBusy = true;
+  submit.disabled = true;
+  $('shortcut-error').textContent = '';
+  try {
+    const res = await command('createShortcut', { target: pending.target, gameId: pending.gameId, mode }, { silent: true });
+    pendingShortcut = null;
+    await closeDialog('shortcut-dialog');
+    if (res?.created) {
+      const modeLabel = mode === 'silent' ? '静默直玩' : '定位到启动器';
+      let message = `已创建快捷方式（${modeLabel}）：\n${res.path}`;
+      if (res.iconFallback) message += '\n\n游戏图标不可用，已使用应用默认图标。';
+      notify(message);
+    }
+  } catch (error) {
+    $('shortcut-error').textContent = error.message;
+  } finally {
+    shortcutBusy = false;
+    submit.disabled = false;
+  }
+};
+$('shortcut-dialog').addEventListener('close', () => {
+  pendingShortcut = null;
+});
 
 $('remove').onclick = async () => { $('editor').close(); await openDialog('confirm-remove'); };
 $('confirm-delete').onclick = async () => { await command('removeGame', editing); await closeDialog('confirm-remove'); };

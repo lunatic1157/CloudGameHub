@@ -81,11 +81,24 @@
   <dialog id="preferences">
     <h2>设置</h2>
     <fieldset><legend>新游戏窗口</legend><label class="choice"><input type="radio" name="display" id="windowed" checked> 窗口模式</label><label class="choice"><input type="radio" name="display" id="full"> 直接全屏 <kbd>F11 退出</kbd></label></fieldset>
-    <fieldset id="shortcut-section" class="pref-section"><legend>快捷方式</legend><div class="button-row"><button id="shortcut-desktop" type="button">创建桌面快捷方式</button><button id="shortcut-startmenu" type="button">创建到开始菜单</button></div></fieldset>
+    <fieldset id="shortcut-section" class="pref-section"><legend>启动器主界面快捷方式</legend><div class="button-row"><button id="shortcut-desktop" type="button">创建桌面快捷方式</button><button id="shortcut-startmenu" type="button">创建到开始菜单</button></div><small class="field-hint">右键左侧游戏图标，可为单个游戏创建桌面或开始菜单快捷方式。</small></fieldset>
     <div class="version-row"><small id="version" class="app-version"></small><button id="check-update" type="button">检查更新</button></div>
     <div class="dialog-actions"><button data-close="preferences" class="primary">完成</button></div>
   </dialog>
   <dialog id="window-list"><h2>已打开窗口</h2><div id="running"></div><div class="dialog-actions"><button data-close="window-list">完成</button></div></dialog>
+  <dialog id="shortcut-dialog">
+    <form id="shortcut-form">
+      <h2 id="shortcut-title">创建桌面快捷方式</h2>
+      <p class="shortcut-target">游戏：<strong id="shortcut-game"></strong></p>
+      <fieldset>
+        <legend>这个快捷方式打开时</legend>
+        <label class="mode-choice"><input type="radio" name="shortcut-mode" value="locate" checked><span><strong>定位到启动器</strong><small>打开启动器并选中这个游戏。</small></span></label>
+        <label class="mode-choice"><input type="radio" name="shortcut-mode" value="silent"><span><strong>静默直玩</strong><small>不显示启动器，直接进入游戏窗口；游戏中按 Ctrl+Shift+L 可唤回启动器。</small></span></label>
+      </fieldset>
+      <p id="shortcut-error" class="error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" data-close="shortcut-dialog">取消</button><button id="shortcut-submit" type="submit" class="primary">创建快捷方式</button></div>
+    </form>
+  </dialog>
   <dialog id="confirm-remove"><h2>移除游戏？</h2><p>已打开的游戏窗口会继续运行。</p><div class="dialog-actions"><button data-close="confirm-remove">取消</button><button id="confirm-delete" class="primary">移除</button></div></dialog>
   <dialog id="feedback"><h2>提示</h2><p id="feedback-message" role="alert"></p><div class="dialog-actions"><button id="feedback-action" type="button" hidden></button><button data-close="feedback" class="primary">知道了</button></div></dialog>
   <script src="renderer.js"></script>

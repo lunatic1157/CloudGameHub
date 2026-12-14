@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { Store, effectiveSingleSession, compareVersions } = require('./model');
-const { fetchIcon, readLocalIcon } = require('./icons');
+const { fetchIcon, readLocalIcon, pngDataUrlToIcoBuffer } = require('./icons');
+const { normalizeGameId, parseLaunchArgs, buildShortcutArgs, cleanShortcutGameName, shortcutFileName } = require('./launch-routing');
 
 // Test-only roots and HTTP endpoints cannot be enabled in a distributed build.
 const probe = !app.isPackaged && process.env.CGH_PROBE === '1';
@@ -40,6 +41,11 @@ let launcher, store, selected = null, overlay = false, quitting = false, blocker
 const drafts = new Map(), games = new Map(), gameSessions = new Map();
 const iconRequests = new Set();
 let notice = '';
+let launcherMode = 'never-shown';
+let appStarted = false;
+let routeBusy = false;
+let activeRailMenu = null;
+const pendingRoutes = [];
 
 function say(message) { notice = message; publish(); }
 function allowedNavigation(value) {
@@ -82,7 +88,7 @@ function snapshot(host) {
   }
   const currentGame = store.data.games.find(g => g.id === selected);
   const record = drafts.get(selected);
-  const running = currentGame && effectiveSingleSession(currentGame) ? runningHostFor(currentGame.id) : null;
+  const running = currentGame ? runningHostFor(currentGame.id) : null;
   let pageStatus = record?.status || '';
   if (!record && running) pageStatus = '已在独立窗口中运行';
   else if (!record && currentGame) pageStatus = '游戏窗口已关闭';
@@ -147,9 +153,34 @@ async function updateIcon(record, candidates) {
   }
 }
 
-function showLauncher() { if (live(launcher)) { launcher.show(); launcher.restore(); launcher.focus(); } }
+function chooseRevealGame(preferredGameId = null) {
+  if (selected && store?.data.games.some(g => g.id === selected)) return selected;
+  if (preferredGameId && runningHostFor(preferredGameId) && store?.data.games.some(g => g.id === preferredGameId)) {
+    return preferredGameId;
+  }
+  for (const host of games.values()) {
+    if (store?.data.games.some(g => g.id === host.record.game.id)) return host.record.game.id;
+  }
+  return store?.data.games[0]?.id || null;
+}
 
-function bindKeys(wc, owner) {
+function showLauncher(preferredGameId = null) {
+  if (!live(launcher)) return;
+  if (store) {
+    const next = chooseRevealGame(preferredGameId);
+    if (next && next !== selected) {
+      selected = next;
+      layout();
+    }
+  }
+  launcherMode = 'visible';
+  launcher.show();
+  launcher.restore();
+  launcher.focus();
+  if (store) publish();
+}
+
+function bindKeys(wc, owner, revealGameId = null) {
   // Keep menu accelerators out of gameplay without suppressing DOM keyboard
   // events. Browser commands belong to the application menu, which is removed.
   wc.setIgnoreMenuShortcuts(true);
@@ -163,7 +194,7 @@ function bindKeys(wc, owner) {
     }
     if (input.control && input.shift && input.key.toLowerCase() === 'l') {
       event.preventDefault();
-      showLauncher();
+      showLauncher(revealGameId);
       return;
     }
     // All remaining keys reach the official page, including Ctrl combinations.
@@ -205,7 +236,7 @@ async function flushSessions() {
 }
 
 function wireRemote(wc, record, popupWindow = null) {
-  bindKeys(wc, () => popupWindow || record.owner);
+  bindKeys(wc, () => popupWindow || record.owner, record.game.id);
   const guard = (event, url) => {
     url = event.url || url;
     if (allowedNavigation(url) || url === 'about:blank') return;
@@ -251,12 +282,12 @@ function wireRemote(wc, record, popupWindow = null) {
   });
 }
 
-function makeDraft(game) {
+function createGameRecord(game, { attach = true, load = true } = {}) {
   const ses = createSession(game.id);
   const view = new WebContentsView({ webPreferences: { ...secure, session: ses, backgroundThrottling: false } });
   const record = {
     id: randomUUID(), game: { ...game }, session: ses, view, popups: new Set(),
-    owner: launcher, status: '正在加载官方页面…', favicons: []
+    owner: attach ? launcher : null, status: '正在加载官方页面…', favicons: []
   };
   wireRemote(view.webContents, record);
   view.setBackgroundColor('#fafaf9');
@@ -283,12 +314,16 @@ function makeDraft(game) {
   view.webContents.on('render-process-gone', () => { record.status = '网页进程已退出 · 可重试'; publish(); });
   view.webContents.on('did-navigate', publish);
   view.webContents.on('did-navigate-in-page', publish);
-  launcher.contentView.addChildView(view);
-  drafts.set(game.id, record);
-  layout();
-  view.webContents.loadURL(game.url).catch(() => {});
+  if (attach) {
+    launcher.contentView.addChildView(view);
+    drafts.set(game.id, record);
+    layout();
+  }
+  if (load) view.webContents.loadURL(game.url).catch(() => {});
   return record;
 }
+
+function makeDraft(game) { return createGameRecord(game); }
 
 function select(id) {
   const game = store.data.games.find(g => g.id === id);
@@ -309,19 +344,8 @@ function dispose(record) {
   // Keep the game's persistent session for its other pages and the next launch.
 }
 
-function launchRecord(record, forceFullscreen = false) {
-  if (drafts.get(record.game.id) !== record) throw new Error('此页面已转入游戏窗口');
+function openHostWindow(record, { forceFullscreen = false, replaceDraft = true, quiet = false, loadUrl = false } = {}) {
   const latestGame = store.data.games.find(g => g.id === record.game.id) || record.game;
-  const exclusive = effectiveSingleSession(latestGame);
-  if (exclusive) {
-    const existingHost = runningHostFor(latestGame.id);
-    if (existingHost) {
-      focusHost(existingHost);
-      notice = '当前网页已在独立窗口中运行，已为你切换至对应窗口。';
-      publish();
-      return existingHost;
-    }
-  }
   record.game = { ...latestGame };
   const id = randomUUID();
   const win = new BrowserWindow({
@@ -332,12 +356,15 @@ function launchRecord(record, forceFullscreen = false) {
   const host = { id, win, record, reloadOnClose: false };
   win.setMenu(null);
   games.set(id, host);
-  launcher.contentView.removeChildView(record.view);
-  drafts.delete(record.game.id);
+  const wasDraft = drafts.get(record.game.id) === record;
+  if (wasDraft) {
+    launcher.contentView.removeChildView(record.view);
+    drafts.delete(record.game.id);
+  }
   record.owner = win;
   win.contentView.addChildView(record.view); // same view, same WebContents, same session, no navigation
   win.loadFile(uiFile, { query: { game: '1' } });
-  bindKeys(win.webContents, () => win);
+  bindKeys(win.webContents, () => win, record.game.id);
   for (const event of ['resize', 'resized', 'maximize', 'unmaximize']) win.on(event, layout);
   win.on('enter-full-screen', () => { layout(); publish(); });
   win.on('leave-full-screen', () => { layout(); publish(); });
@@ -355,13 +382,20 @@ function launchRecord(record, forceFullscreen = false) {
         makeDraft(stillThere);
       }
     }
-    if (live(launcher) && !launcher.isVisible()) showLauncher();
+    if (!quitting) {
+      if (launcherMode === 'never-shown') {
+        if (!games.size) app.quit();
+      } else if (live(launcher) && !launcher.isVisible()) {
+        showLauncher();
+      }
+    }
     layout();
     publish();
   });
   if (blocker === undefined) blocker = powerSaveBlocker.start('prevent-app-suspension');
-  if (selected === record.game.id && !exclusive) makeDraft(record.game);
-  notice = '当前网页已转入独立窗口；登录状态保存在本机，可在官网手动切换账号。';
+  if (!quiet) notice = '当前网页已转入独立窗口；登录状态保存在本机，可在官网手动切换账号。';
+  if (replaceDraft && wasDraft && selected === record.game.id && !effectiveSingleSession(record.game)) makeDraft(record.game);
+  if (loadUrl) record.view.webContents.loadURL(record.game.url).catch(() => {});
   layout();
   publish();
   win.show();
@@ -370,7 +404,135 @@ function launchRecord(record, forceFullscreen = false) {
   return host;
 }
 
+function launchRecord(record, forceOrOptions = false) {
+  const options = typeof forceOrOptions === 'boolean' ? { forceFullscreen: forceOrOptions } : (forceOrOptions || {});
+  if (drafts.get(record.game.id) !== record) throw new Error('此页面已转入游戏窗口');
+  const latestGame = store.data.games.find(g => g.id === record.game.id) || record.game;
+  const exclusive = effectiveSingleSession(latestGame);
+  if (exclusive) {
+    const existingHost = runningHostFor(latestGame.id);
+    if (existingHost) {
+      focusHost(existingHost);
+      notice = '当前网页已在独立窗口中运行，已为你切换至对应窗口。';
+      publish();
+      return existingHost;
+    }
+  }
+  return openHostWindow(record, {
+    forceFullscreen: options.forceFullscreen === true,
+    replaceDraft: options.replaceDraft !== false,
+    quiet: options.quiet === true
+  });
+}
+
+function writeShortcutIcon(game) {
+  if (!game.icon) return { icon: process.execPath, iconFallback: true };
+  const dir = path.join(root, 'shortcut-icons');
+  const target = path.join(dir, game.id + '.ico');
+  let temp = '';
+  try {
+    const data = pngDataUrlToIcoBuffer(game.icon);
+    fs.mkdirSync(dir, { recursive: true });
+    temp = path.join(dir, `${game.id}.${randomUUID()}.tmp`);
+    fs.writeFileSync(temp, data);
+    fs.renameSync(temp, target);
+    return { icon: target, iconFallback: false };
+  } catch (error) {
+    if (temp) {
+      try { fs.rmSync(temp, { force: true }); } catch {}
+    }
+    return { icon: process.execPath, iconFallback: true };
+  }
+}
+
+async function createGameShortcut(payload = {}) {
+  if (process.platform !== 'win32') throw new Error('仅 Windows 支持创建快捷方式');
+  if (!app.isPackaged && !probe) throw new Error('开发模式不创建快捷方式，请使用打包版本执行此操作');
+  if (payload.target !== 'desktop' && payload.target !== 'startMenu') throw new Error('无效的快捷方式位置');
+  if (payload.mode !== 'locate' && payload.mode !== 'silent') throw new Error('无效的快捷方式模式');
+  const gameId = normalizeGameId(payload.gameId);
+  const game = gameId ? store.data.games.find(g => g.id === gameId) : null;
+  if (!game) throw new Error('游戏不存在，可能已从列表移除');
+
+  const target = payload.target;
+  let dir;
+  if (probe) {
+    dir = target === 'startMenu' ? path.join(root, 'shortcuts', 'start-menu') : path.join(root, 'shortcuts');
+    fs.mkdirSync(dir, { recursive: true });
+  } else {
+    dir = target === 'startMenu'
+      ? path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+      : app.getPath('desktop');
+  }
+  if (!dir || !fs.existsSync(dir)) {
+    throw new Error(`找不到目标目录：${dir || '(空)'}。桌面可能已被 OneDrive 重定向或路径不可用。`);
+  }
+
+  const modeLabel = payload.mode === 'silent' ? '静默直玩' : '定位到启动器';
+  let fileName = shortcutFileName(game.name);
+  let shortcutPath = path.join(dir, fileName);
+  if (fs.existsSync(shortcutPath)) {
+    let decision = '';
+    if (probe && ['replace', 'keepBoth', 'cancel'].includes(payload.overwrite)) {
+      decision = payload.overwrite;
+    } else if (probe && typeof payload.overwrite === 'boolean') {
+      decision = payload.overwrite ? 'replace' : 'cancel';
+    } else {
+      const answer = await dialog.showMessageBox(launcher, {
+        type: 'question',
+        buttons: ['取消', '覆盖', '保留两者'],
+        defaultId: 0,
+        cancelId: 0,
+        title: '覆盖快捷方式',
+        message: `同名快捷方式已存在：${fileName}`,
+        detail: `${shortcutPath}\n\n覆盖会用新的“${modeLabel}”快捷方式替换这个文件；选择“保留两者”会另存为带短 ID 的新文件名。`
+      });
+      decision = ['cancel', 'replace', 'keepBoth'][answer.response] || 'cancel';
+    }
+    if (decision === 'cancel') return { canceled: true, path: shortcutPath };
+    if (decision === 'keepBoth') {
+      const stem = game.id.slice(0, 6);
+      for (let n = 1; n <= 99; n++) {
+        const discriminator = n === 1 ? stem : `${stem}-${n}`;
+        fileName = shortcutFileName(game.name, discriminator);
+        shortcutPath = path.join(dir, fileName);
+        if (!fs.existsSync(shortcutPath)) break;
+        if (n === 99) throw new Error('同名快捷方式过多，请先清理目标目录后重试');
+      }
+    }
+  }
+
+  const icon = writeShortcutIcon(game);
+  const details = {
+    target: process.execPath,
+    cwd: path.dirname(process.execPath),
+    args: buildShortcutArgs(game.id, payload.mode),
+    description: `CloudGameHub - ${cleanShortcutGameName(game.name)}`,
+    icon: icon.icon,
+    iconIndex: 0,
+    appUserModelId: 'org.cloudgamehub.desktop'
+  };
+  const tempLink = path.join(dir, `.cgh-${randomUUID()}.lnk`);
+  try {
+    if (!shell.writeShortcutLink(tempLink, 'create', details)) throw new Error('Windows 未确认写入成功');
+    let written;
+    try { written = shell.readShortcutLink(tempLink); }
+    catch (error) { throw new Error(`写入后无法读回：${error.message}`); }
+    const writtenArgs = parseLaunchArgs(String(written.args || '').split(/\s+/));
+    if (written.target !== details.target || writtenArgs.kind !== 'game' ||
+      writtenArgs.gameId !== game.id || writtenArgs.mode !== payload.mode) {
+      throw new Error('写入后的快捷方式参数与预期不一致');
+    }
+    fs.renameSync(tempLink, shortcutPath);
+  } catch (error) {
+    try { fs.rmSync(tempLink, { force: true }); } catch {}
+    throw new Error(`无法创建快捷方式“${fileName}”（${shortcutPath}）：${error.message}。请检查目标目录写入权限、系统“受控文件夹访问”或安全软件拦截后重试。`);
+  }
+  return { created: true, path: shortcutPath, fileName, mode: payload.mode, iconFallback: icon.iconFallback };
+}
+
 async function createShortcut(payload = {}) {
+  if (payload && Object.prototype.hasOwnProperty.call(payload, 'gameId')) return createGameShortcut(payload);
   if (process.platform !== 'win32') throw new Error('仅 Windows 支持创建快捷方式');
   if (!app.isPackaged && !probe) throw new Error('开发模式不创建快捷方式，请使用打包版本执行此操作');
   const target = payload?.target === 'startMenu' ? 'startMenu' : 'desktop';
@@ -457,6 +619,124 @@ async function checkUpdate(urlOverride = '') {
   }
 }
 
+async function reportLaunchProblem(kind) {
+  if (probe && process.env.CGH_PROBE_DISMISS_ROUTE_ERROR === '1') return;
+  const invalid = kind === 'invalid';
+  await dialog.showMessageBox({
+    type: 'warning',
+    title: '无法打开快捷方式',
+    message: invalid ? '快捷方式参数无效' : '找不到这个游戏',
+    detail: invalid
+      ? '这个快捷方式缺少有效的游戏标识，或启动参数已损坏。请回到 CloudGameHub，右键对应游戏重新创建快捷方式。'
+      : '这个快捷方式指向的游戏可能已从 CloudGameHub 的列表中移除。请回到 CloudGameHub，右键对应游戏重新创建快捷方式。',
+    buttons: ['知道了'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true
+  });
+}
+
+function launchShortcutGame(game) {
+  const record = createGameRecord(game, { attach: false, load: false });
+  return openHostWindow(record, { replaceDraft: false, quiet: true, loadUrl: true });
+}
+
+async function applyLaunchRoute(route, source) {
+  if (route.kind === 'invalid') {
+    await reportLaunchProblem('invalid');
+    if (source === 'cold' && !quitting) app.quit();
+    return;
+  }
+  if (route.kind === 'normal') {
+    if (source === 'cold' && store.data.games.length) select(store.data.games[0].id);
+    showLauncher();
+    return;
+  }
+  if (route.kind !== 'game') return;
+  const game = store.data.games.find(g => g.id === route.gameId);
+  if (!game) {
+    await reportLaunchProblem('missing');
+    if (source === 'cold' && !quitting) app.quit();
+    return;
+  }
+  if (route.mode === 'locate') {
+    const existing = runningHostFor(game.id);
+    if (existing) { focusHost(existing); return; }
+    select(game.id);
+    showLauncher();
+    return;
+  }
+  if (route.mode !== 'silent') return;
+  const existing = runningHostFor(game.id);
+  if (existing) { focusHost(existing); return; }
+  const draft = drafts.get(game.id);
+  if (draft) {
+    launchRecord(draft, { replaceDraft: false, quiet: true });
+    return;
+  }
+  launchShortcutGame(game);
+}
+
+async function drainLaunchQueue() {
+  if (routeBusy || !appStarted) return;
+  routeBusy = true;
+  try {
+    while (pendingRoutes.length && !quitting) {
+      const item = pendingRoutes.shift();
+      try {
+        await applyLaunchRoute(item.route, item.source);
+      } catch (error) {
+        dialog.showErrorBox('无法打开快捷方式', error.message || String(error));
+        if (item.source === 'cold' && !quitting) app.quit();
+      }
+    }
+  } finally {
+    routeBusy = false;
+  }
+}
+
+function queueLaunchRoute(route, source) {
+  pendingRoutes.push({ route, source });
+  if (appStarted) drainLaunchQueue().catch(error => dialog.showErrorBox('启动失败', error.message || String(error)));
+}
+
+function openRailMenu(payload = {}) {
+  const gameId = normalizeGameId(payload?.gameId);
+  if (!gameId || !store?.data.games.some(g => g.id === gameId)) throw new Error('未找到游戏');
+  const canCreate = process.platform === 'win32';
+  return new Promise(resolve => {
+    let action = null;
+    const options = { window: launcher, callback: () => resolve(action) };
+    if (Number.isFinite(payload?.x) && Number.isFinite(payload?.y)) {
+      options.x = Math.round(payload.x);
+      options.y = Math.round(payload.y);
+    }
+    const menu = Menu.buildFromTemplate([
+      {
+        label: '创建桌面快捷方式…',
+        enabled: canCreate,
+        click: () => { action = { action: 'createShortcut', target: 'desktop' }; }
+      },
+      {
+        label: '创建开始菜单快捷方式…',
+        enabled: canCreate,
+        click: () => { action = { action: 'createShortcut', target: 'startMenu' }; }
+      }
+    ]);
+    activeRailMenu = menu;
+    options.callback = () => {
+      if (activeRailMenu === menu) activeRailMenu = null;
+      resolve(action);
+    };
+    try { menu.popup(options); }
+    catch (error) { activeRailMenu = null; throw error; }
+  });
+}
+
+function closeRailMenu() {
+  if (activeRailMenu && live(launcher)) activeRailMenu.closePopup(launcher);
+}
+
 function registerIPC() {
   ipcMain.handle('hub:command', async (event, command, payload) => {
     try {
@@ -466,7 +746,7 @@ function registerIPC() {
         throw new Error('拒绝非本地界面调用');
       }
       if (command === 'state') return { ok: true, data: snapshot(host) };
-      if (command === 'showLauncher') { showLauncher(); return { ok: true }; }
+      if (command === 'showLauncher') { showLauncher(host?.record?.game.id); return { ok: true }; }
       if (host) {
         if (command === 'fullscreen') host.win.setFullScreen(!host.win.isFullScreen());
         else if (command === 'closeSelf') host.win.close();
@@ -474,6 +754,10 @@ function registerIPC() {
       } else {
         switch (command) {
           case 'overlay': overlay = payload === true; layout(); break;
+          case 'openRailMenu': {
+            const data = await openRailMenu(payload);
+            return { ok: true, data };
+          }
           case 'select': {
             const game = store.data.games.find(g => g.id === payload);
             if (!game) throw new Error('未找到游戏');
@@ -606,6 +890,14 @@ function registerIPC() {
           case 'launch': {
             const game = store.data.games.find(g => g.id === selected);
             if (!game) throw new Error('请先导入并选择游戏');
+            if (!drafts.has(game.id)) {
+              const running = runningHostFor(game.id);
+              if (running) {
+                focusHost(running);
+                notice = '当前网页已在独立窗口中运行，已为你切换至对应窗口。';
+                break;
+              }
+            }
             if (effectiveSingleSession(game)) {
               const running = runningHostFor(game.id);
               if (running) {
@@ -688,25 +980,28 @@ async function start() {
   }
   Menu.setApplicationMenu(null);
   launcher = new BrowserWindow({
-    ...chrome, width: 1280, height: 850, minWidth: 800, minHeight: 520, title: 'CloudGameHub',
+    ...chrome, width: 1280, height: 850, minWidth: 800, minHeight: 520, title: 'CloudGameHub', show: false,
     autoHideMenuBar: true, webPreferences: { ...secure, preload }
   });
   launcher.setMenu(null);
   registerIPC();
   for (const event of ['resize', 'resized', 'maximize', 'unmaximize']) launcher.on(event, layout);
   launcher.on('close', event => {
-    if (!quitting && games.size) { event.preventDefault(); launcher.hide(); }
+    if (!quitting && games.size) { event.preventDefault(); launcher.hide(); launcherMode = 'hidden-for-game'; }
     else { for (const r of drafts.values()) dispose(r); drafts.clear(); }
   });
   launcher.on('closed', () => { launcher = null; });
   await launcher.loadFile(uiFile);
-  launcher.show();
-  if (store.data.games.length) select(store.data.games[0].id);
-  publish();
+  appStarted = true;
+  pendingRoutes.unshift({ route: parseLaunchArgs(process.argv), source: 'cold' });
+  await drainLaunchQueue();
+  if (quitting) return;
   if (probe) {
     const api = {
       app, store, select, drafts, games, launchRecord, launcher, publish, layout,
-      root, createSession, flushSessions, createShortcut, checkUpdate, readLocalIcon
+      root, createSession, flushSessions, createShortcut, checkUpdate, readLocalIcon,
+      applyLaunchRoute, launchShortcutGame, queueLaunchRoute, openRailMenu, showLauncher, snapshot,
+      closeRailMenu, isRailMenuOpen: () => Boolean(activeRailMenu), getLauncherMode: () => launcherMode
     };
     try { await require('../tests/electron-probe').run(api); }
     catch (e) { fs.writeFileSync(path.join(root, 'failure.txt'), e.stack); process.exitCode = 1; }
@@ -728,6 +1023,6 @@ app.on('before-quit', event => {
 app.on('window-all-closed', () => app.quit());
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', showLauncher);
+  app.on('second-instance', (_event, commandLine) => queueLaunchRoute(parseLaunchArgs(commandLine), 'hot'));
   app.whenReady().then(start).catch(e => { dialog.showErrorBox('启动失败', e.message); app.quit(); });
 }

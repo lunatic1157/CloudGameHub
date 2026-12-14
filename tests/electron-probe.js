@@ -7,6 +7,7 @@ const js=(r,code,gesture=false)=>r.view.webContents.executeJavaScript(code,gestu
 async function run(api){
   const {app,store,launcher,root}=api;const checks=[];const check=(name,passed=true)=>{assert.ok(passed,name);checks.push(name);fs.writeFileSync(path.join(root,'progress.json'),JSON.stringify(checks,null,2));};
   launcher.webContents.on('console-message',event=>{if(event.level==='error')console.error('UI:',event.message)});
+  if(process.env.CGH_PROBE_MODE === 'routing')return require('./routing-probe').host(api);
   if(process.env.CGH_PROBE_MODE?.startsWith('persist-'))return require('./electron-persistence').run(api);
   if(process.env.CGH_PROBE_MODE==='ui')return require('./ui-probe').run(api);
   if(process.env.CGH_PROBE_MODE==='chrome')return require('./chrome-probe').run(api);
