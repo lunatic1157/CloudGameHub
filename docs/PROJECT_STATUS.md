@@ -12,6 +12,7 @@
 - 产品范围与版本顺序：[PRODUCT_PLAN_v01.md](PRODUCT_PLAN_v01.md)
 - 已拍板结论：[DECISIONS.md](DECISIONS.md)
 - 用户反馈与处置：[FEEDBACK.md](FEEDBACK.md)
+- 版本与备份：`main`；`origin` → GitHub；`backup-h` → `H:/03_Archives/git-backups/CloudGameHub.git`
 
 ## 里程碑
 
@@ -35,3 +36,4 @@
 ## 更新记录（只记影响阶段或规则的）
 
 - 2026-12-14：落盘产品方案 v01；建立项目管理入口（本页、`DECISIONS.md`、里程碑与交接模板）；回填新反馈处置；原始抓取移入 `output/`。源码未动。
+- 2026-12-14：保留现有 Git 仓库与 GitHub `origin`，新增 H 盘 bare 备份远端 `backup-h`；主分支和现有版本标签已备份，不推 GitHub。
