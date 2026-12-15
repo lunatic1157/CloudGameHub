@@ -118,6 +118,19 @@ async function handleHostCommand(api, command) {
       if (result.created) result.link = require('electron').shell.readShortcutLink(result.path);
       return result;
     }
+    case 'shortcutWriteMode': {
+      if (command.direct === true) process.env.CGH_PROBE_SHORTCUT_DIRECT = '1';
+      else delete process.env.CGH_PROBE_SHORTCUT_DIRECT;
+      if (command.failStaging === true) process.env.CGH_PROBE_SHORTCUT_FAIL_STAGING = '1';
+      else delete process.env.CGH_PROBE_SHORTCUT_FAIL_STAGING;
+      if (command.failDirect === true) process.env.CGH_PROBE_SHORTCUT_FAIL_DIRECT = '1';
+      else delete process.env.CGH_PROBE_SHORTCUT_FAIL_DIRECT;
+      return {
+        direct: process.env.CGH_PROBE_SHORTCUT_DIRECT === '1',
+        failStaging: process.env.CGH_PROBE_SHORTCUT_FAIL_STAGING === '1',
+        failDirect: process.env.CGH_PROBE_SHORTCUT_FAIL_DIRECT === '1'
+      };
+    }
     case 'readShortcut': return require('electron').shell.readShortcutLink(command.shortcutPath);
     case 'capture': {
       const image = await api.launcher.webContents.capturePage();
@@ -303,6 +316,23 @@ function newRoot(runRoot, label) {
   return dir;
 }
 
+function watchDirectory(dir) {
+  const names = [];
+  const watcher = fs.watch(dir, (_eventType, filename) => {
+    if (filename) names.push(String(filename));
+  });
+  return { names, close: () => watcher.close() };
+}
+
+function isTemporaryLinkName(name) {
+  return name.startsWith('.cgh-') ||
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.lnk$/i.test(name);
+}
+
+function isFinalLinkName(name) {
+  return /^CloudGameHub - .+\.lnk$/.test(name);
+}
+
 async function scenarioNormalAndShortcuts(runRoot, args) {
   const root = newRoot(runRoot, 'normal');
   const fa = await fixture();
@@ -314,10 +344,17 @@ async function scenarioNormalAndShortcuts(runRoot, args) {
   const b0 = store.upsert({ name: '普通 乙', url: fb.url, singleSession: false });
   const A = store.data.games.find(g => g.id === a0.id);
   const B = store.data.games.find(g => g.id === b0.id);
+  const desktopDir = path.join(root, 'shortcuts');
+  const startMenuDir = path.join(desktopDir, 'start-menu');
+  const stagingDir = path.join(root, 'shortcut-staging');
+  let desktopWatch, startMenuWatch;
   const child = spawnProbe(root, []);
   child._root = root;
   try {
     let st = await readyFor(root, child);
+    fs.mkdirSync(startMenuDir, { recursive: true });
+    desktopWatch = watchDirectory(desktopDir);
+    startMenuWatch = watchDirectory(startMenuDir);
     check(args, 'normal cold start: launcher visible and first game selected', st.launcherVisible && st.launcherMode === 'visible' && st.selected === A.id);
     check(args, 'normal cold start: only the first game has a draft', st.drafts.length === 1 && st.drafts[0].gameId === A.id && st.hosts.length === 0);
     await until(() => fa.loads() >= 1, 10000, 'first draft fixture load');
@@ -337,6 +374,14 @@ async function scenarioNormalAndShortcuts(runRoot, args) {
     check(args, 'UI-created desktop shortcut exists at the sanitized expected path', fs.existsSync(desktopA));
     await hostCommand(child, root, 'evalLauncher', { code: "closeDialog('feedback')" });
     await waitState(child, root, value => value.feedbackOpen === false && value.shortcutOpen === false, 8000, 'feedback closed');
+    await pause(120);
+    check(args, 'shortcut staging is outside both visible shortcut destination directories',
+      fs.existsSync(stagingDir) && samePath(path.dirname(stagingDir), root) &&
+      !normalizePath(stagingDir).startsWith(normalizePath(desktopDir) + path.sep));
+    check(args, 'desktop watcher observed only the final name while the first shortcut was created',
+      desktopWatch.names.includes(path.basename(desktopA)) && !desktopWatch.names.some(isTemporaryLinkName));
+    check(args, 'the first shortcut is moved out of staging with no temporary .lnk left there',
+      fs.readdirSync(stagingDir).filter(isTemporaryLinkName).length === 0);
 
     // Exercise the real contextmenu -> IPC -> native popup path. The OS menu cannot
     // be clicked by this probe, so it is captured and dismissed through Menu.closePopup.
@@ -405,6 +450,63 @@ async function scenarioNormalAndShortcuts(runRoot, args) {
       res.created && res.path !== desktopA && path.basename(res.path) === `CloudGameHub - 静默测试 甲 (${A.id.slice(0, 6)}).lnk` &&
       fs.existsSync(res.path) && fs.readFileSync(desktopA).equals(beforeCancel));
 
+    await pause(120);
+    const watchedNames = [...desktopWatch.names, ...startMenuWatch.names];
+    args.watchEvents = { desktop: [...desktopWatch.names], startMenu: [...startMenuWatch.names] };
+    check(args, 'throughout normal shortcut writes desktop and start menu watchers saw only final-form names',
+      watchedNames.length > 0 && !watchedNames.some(isTemporaryLinkName) &&
+      desktopWatch.names.every(name => name === 'start-menu' || isFinalLinkName(name)) &&
+      startMenuWatch.names.length > 0 && startMenuWatch.names.every(isFinalLinkName));
+    check(args, 'the watcher observed desktop and start menu items including the collision name and iconless item',
+      desktopWatch.names.includes('CloudGameHub - 普通 乙.lnk') && desktopWatch.names.includes(path.basename(res.path)) &&
+      startMenuWatch.names.includes('CloudGameHub - 普通 乙.lnk') && startMenuWatch.names.includes(path.basename(desktopA)));
+    check(args, 'successful shortcut operations leave no temporary .lnk in destinations or staging',
+      !fs.readdirSync(desktopDir).concat(fs.readdirSync(startMenuDir)).some(isTemporaryLinkName) &&
+      fs.readdirSync(stagingDir).filter(isTemporaryLinkName).length === 0);
+
+    // Probe-only fault injection: validation error must clean only the staging file and leave the old link intact.
+    const beforeStagedFailure = fs.readFileSync(desktopA);
+    await hostCommand(child, root, 'shortcutWriteMode', { failStaging: true });
+    let stagedFailureReported = false;
+    try { await make({ target: 'desktop', gameId: A.id, mode: 'silent', overwrite: 'replace' }); }
+    catch (error) { stagedFailureReported = /无法创建快捷方式/.test(error.message); }
+    await hostCommand(child, root, 'shortcutWriteMode', {});
+    check(args, 'injected staging validation failure is reported and leaves no temporary .lnk in staging',
+      stagedFailureReported && fs.readdirSync(stagingDir).filter(isTemporaryLinkName).length === 0);
+    check(args, 'injected staging validation failure leaves the existing shortcut bytes untouched',
+      fs.readFileSync(desktopA).equals(beforeStagedFailure));
+
+    // Probe-only direct mode covers the fallback used when no same-volume staging location exists.
+    await hostCommand(child, root, 'shortcutWriteMode', { direct: true });
+    const beforeDirectOverwrite = fs.readFileSync(desktopA);
+    res = await make({ target: 'desktop', gameId: A.id, mode: 'locate', overwrite: 'replace' });
+    check(args, 'fallback overwrites an existing shortcut at the final path when no same-volume staging exists',
+      res.created && res.link.args === `--game=${A.id}` && !fs.readFileSync(desktopA).equals(beforeDirectOverwrite));
+
+    const beforeDirectFailure = fs.readFileSync(desktopA);
+    await hostCommand(child, root, 'shortcutWriteMode', { direct: true, failDirect: true });
+    let directFailureReported = false;
+    try { await make({ target: 'desktop', gameId: A.id, mode: 'silent', overwrite: 'replace' }); }
+    catch (error) { directFailureReported = /无法创建快捷方式/.test(error.message); }
+    await hostCommand(child, root, 'shortcutWriteMode', {});
+    check(args, 'injected direct fallback failure is reported and restores the old shortcut bytes',
+      directFailureReported && fs.readFileSync(desktopA).equals(beforeDirectFailure));
+
+    const desktopB = path.join(desktopDir, 'CloudGameHub - 普通 乙.lnk');
+    fs.rmSync(desktopB);
+    await hostCommand(child, root, 'shortcutWriteMode', { direct: true });
+    res = await make({ target: 'desktop', gameId: B.id, mode: 'locate' });
+    await hostCommand(child, root, 'shortcutWriteMode', {});
+    check(args, 'fallback creates a missing shortcut at its final path',
+      res.created && res.link.args === `--game=${B.id}` && fs.existsSync(desktopB));
+    await pause(120);
+    const watchedAfterFallback = [...desktopWatch.names, ...startMenuWatch.names];
+    check(args, 'direct fallback and injected failures never emit a temporary shortcut name in destination watchers',
+      !watchedAfterFallback.some(isTemporaryLinkName) &&
+      desktopWatch.names.every(name => name === 'start-menu' || isFinalLinkName(name)) &&
+      startMenuWatch.names.every(isFinalLinkName));
+    args.watchEvents = { desktop: [...desktopWatch.names], startMenu: [...startMenuWatch.names] };
+
     // Hot silent for an existing draft: move the same live view, no reload, no replacement draft.
     st = await hostCommand(child, root, 'state');
     const draftBefore = st.drafts.find(d => d.gameId === A.id).webContentsId;
@@ -455,6 +557,8 @@ async function scenarioNormalAndShortcuts(runRoot, args) {
     await hostCommand(child, root, 'quit');
     assert.equal(await waitExit(child, 15000), 0);
   } finally {
+    desktopWatch?.close();
+    startMenuWatch?.close();
     await stopChild(child);
     fa.close(); fb.close();
   }
@@ -638,7 +742,7 @@ async function run() {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const runRoot = path.resolve(APP_ROOT, 'output', `routing-${stamp}`);
   fs.mkdirSync(runRoot, { recursive: true });
-  const args = { checks: [], linkEvidence: [], screenshots: [] };
+  const args = { checks: [], linkEvidence: [], screenshots: [], watchEvents: null };
   const scenarios = [
     scenarioNormalAndShortcuts,
     scenarioColdSilentAndReveal,
@@ -652,7 +756,7 @@ async function run() {
       await scenario(runRoot, args);
       fs.writeFileSync(path.join(runRoot, 'progress.json'), JSON.stringify({ checks: args.checks.length, last: args.checks.at(-1) }, null, 2));
     }
-    const report = { status: 'PASS', checks: args.checks, links: args.linkEvidence, screenshots: args.screenshots, limits: [
+    const report = { status: 'PASS', checks: args.checks, links: args.linkEvidence, screenshots: args.screenshots, watchEvents: args.watchEvents, limits: [
       'The native context menu is opened and dismissed through the real contextmenu -> IPC -> Menu.popup path, but its menu item clicks are not automated.',
       'Local HTTP fixtures only; no official site login, queue or streaming acceptance is claimed.'
     ] };

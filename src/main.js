@@ -570,6 +570,60 @@ function writeShortcutIcon(game) {
   }
 }
 
+function shortcutStagingDirectory(targetDir) {
+  const targetDevice = fs.statSync(targetDir).dev;
+  if (probe && process.env.CGH_PROBE_SHORTCUT_DIRECT === '1') return '';
+  for (const candidate of [
+    path.join(root, 'shortcut-staging'),
+    path.join(os.tmpdir(), 'CloudGameHub-shortcut-staging')
+  ]) {
+    try {
+      fs.mkdirSync(candidate, { recursive: true });
+      if (fs.statSync(candidate).dev === targetDevice) return candidate;
+    } catch {}
+  }
+  return '';
+}
+
+function shortcutWasWritten(written, details, gameId, mode) {
+  const writtenArgs = parseLaunchArgs(String(written.args || '').split(/\s+/));
+  return written.target === details.target && writtenArgs.kind === 'game' &&
+    writtenArgs.gameId === gameId && writtenArgs.mode === mode;
+}
+
+function writeShortcutDirectly(shortcutPath, details, gameId, mode) {
+  let previous = null;
+  let existed = false;
+  try {
+    previous = fs.readFileSync(shortcutPath);
+    existed = true;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  try {
+    if (!shell.writeShortcutLink(shortcutPath, existed ? 'replace' : 'create', details)) {
+      throw new Error('Windows 未确认写入成功');
+    }
+    let written;
+    try { written = shell.readShortcutLink(shortcutPath); }
+    catch (error) { throw new Error(`写入后无法读回：${error.message}`); }
+    if (!shortcutWasWritten(written, details, gameId, mode)) {
+      throw new Error('写入后的快捷方式参数与预期不一致');
+    }
+    if (probe && process.env.CGH_PROBE_SHORTCUT_FAIL_DIRECT === '1') {
+      throw new Error('探针注入：直接写入校验失败');
+    }
+  } catch (error) {
+    if (existed) {
+      try { fs.writeFileSync(shortcutPath, previous); }
+      catch (restoreError) { error.message += `；恢复旧快捷方式失败：${restoreError.message}`; }
+    } else {
+      try { fs.rmSync(shortcutPath, { force: true }); } catch {}
+    }
+    throw error;
+  }
+}
+
 async function createGameShortcut(payload = {}) {
   if (process.platform !== 'win32') throw new Error('仅 Windows 支持创建快捷方式');
   if (!app.isPackaged && !probe) throw new Error('开发模式不创建快捷方式，请使用打包版本执行此操作');
@@ -637,21 +691,35 @@ async function createGameShortcut(payload = {}) {
     iconIndex: 0,
     appUserModelId: 'org.cloudgamehub.desktop'
   };
-  const tempLink = path.join(dir, `.cgh-${randomUUID()}.lnk`);
-  try {
-    if (!shell.writeShortcutLink(tempLink, 'create', details)) throw new Error('Windows 未确认写入成功');
-    let written;
-    try { written = shell.readShortcutLink(tempLink); }
-    catch (error) { throw new Error(`写入后无法读回：${error.message}`); }
-    const writtenArgs = parseLaunchArgs(String(written.args || '').split(/\s+/));
-    if (written.target !== details.target || writtenArgs.kind !== 'game' ||
-      writtenArgs.gameId !== game.id || writtenArgs.mode !== payload.mode) {
-      throw new Error('写入后的快捷方式参数与预期不一致');
+  const stagingDir = shortcutStagingDirectory(dir);
+  if (!stagingDir) {
+    try {
+      // A desktop redirected to another volume cannot be renamed into from the
+      // data directory. Write the final name directly as a last-resort fallback.
+      writeShortcutDirectly(shortcutPath, details, game.id, payload.mode);
+    } catch (error) {
+      throw new Error(`无法创建快捷方式“${fileName}”（${shortcutPath}）：${error.message}。请检查目标目录写入权限、系统“受控文件夹访问”或安全软件拦截后重试。`);
     }
-    fs.renameSync(tempLink, shortcutPath);
-  } catch (error) {
-    try { fs.rmSync(tempLink, { force: true }); } catch {}
-    throw new Error(`无法创建快捷方式“${fileName}”（${shortcutPath}）：${error.message}。请检查目标目录写入权限、系统“受控文件夹访问”或安全软件拦截后重试。`);
+  } else {
+    // Keep the temporary .lnk out of the directory Explorer is showing. Once
+    // validated there, the same-volume rename makes only the final name visible.
+    const tempLink = path.join(stagingDir, `${randomUUID()}.lnk`);
+    try {
+      if (!shell.writeShortcutLink(tempLink, 'create', details)) throw new Error('Windows 未确认写入成功');
+      let written;
+      try { written = shell.readShortcutLink(tempLink); }
+      catch (error) { throw new Error(`写入后无法读回：${error.message}`); }
+      if (!shortcutWasWritten(written, details, game.id, payload.mode)) {
+        throw new Error('写入后的快捷方式参数与预期不一致');
+      }
+      if (probe && process.env.CGH_PROBE_SHORTCUT_FAIL_STAGING === '1') {
+        throw new Error('探针注入：暂存校验失败');
+      }
+      fs.renameSync(tempLink, shortcutPath);
+    } catch (error) {
+      try { fs.rmSync(tempLink, { force: true }); } catch {}
+      throw new Error(`无法创建快捷方式“${fileName}”（${shortcutPath}）：${error.message}。请检查目标目录写入权限、系统“受控文件夹访问”或安全软件拦截后重试。`);
+    }
   }
   return { created: true, path: shortcutPath, fileName, mode: payload.mode, iconFallback: icon.iconFallback };
 }
