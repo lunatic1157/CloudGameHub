@@ -6,11 +6,11 @@ CloudGameHub 是一个 Windows 桌面启动器。在窄侧栏里选择游戏，�
 
 ![官网嵌入界面](docs/screenshots/official-page.png)
 
-> 当前源码版本为 **0.3.0**。截图使用独立测试配置、未登录的公开官网页面，不表示所有游戏、账号或支付流程均已验证兼容。本项目与游戏发行商无隶属关系。
+> 当前源码版本为 **0.3.1**。截图使用独立测试配置、未登录的公开官网页面，不表示所有游戏、账号或支付流程均已验证兼容。本项目与游戏发行商无隶属关系。
 
 ## 下载与使用
 
-使用 `CloudGameHub-0.3.0-win-x64.zip`，完整解压后运行 `CloudGameHub-win32-x64/CloudGameHub.exe`。已公开的发行包见本仓库 **Releases**，本地构建包在 `dist/`。
+使用 `CloudGameHub-0.3.1-win-x64.zip`，完整解压后运行 `CloudGameHub-win32-x64/CloudGameHub.exe`。已公开的发行包见本仓库 **Releases**，本地构建包在 `dist/`。
 
 - Windows 10/11 x64；需要网络和可用的显卡驱动。
 - 不需要安装 Node.js、.NET 或 WebView2。请保留完整程序目录，不要只复制 EXE。

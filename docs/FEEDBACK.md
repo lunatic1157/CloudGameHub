@@ -140,4 +140,4 @@
 
 现状（0.2.0）：`src/ui/style.css` 仍为固定浅色色值，没有主题切换、没有持久化的外观设置项。
 
-处置：**已纳入 0.3.1，未开工**。方案见 [PRODUCT_PLAN_v01.md](PRODUCT_PLAN_v01.md) §4、[DESIGN_SIMPLICITY_v01.md](DESIGN_SIMPLICITY_v01.md) 第 2 节（讨论稿）。
+处置：**已纳入 0.3.2，未开工**（原计划 0.3.1 外观，经 D-018 顺延；0.3.1 用于补丁发布）。方案见 [PRODUCT_PLAN_v01.md](PRODUCT_PLAN_v01.md) §4、[DESIGN_SIMPLICITY_v01.md](DESIGN_SIMPLICITY_v01.md) 第 2 节（讨论稿）。
