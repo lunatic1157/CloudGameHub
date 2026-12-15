@@ -6,6 +6,18 @@
 
 处置状态用“已纳入 0.x.y / 不做 / 暂缓 / 待评估”。已纳入不等于已实现或已经开工；最新取舍见 [PRODUCT_PLAN_v01.md](PRODUCT_PLAN_v01.md) 与 [DECISIONS.md](DECISIONS.md)。
 
+## 2026-12-15 · 安装向导没有显示安装路径选择
+
+### F-009 安装向导应显示目录页并允许选择安装位置
+
+用户原话：
+
+> 我试着运行安装包，发现没有让我选安装路径？不是应该默认选到本地所在的位置吗，又或者让我自己选
+
+- 现场：0.3.0 初始安装包没有出现“选择目标位置”页。HKCU 的旧卸载记录还写着 `CloudGameHub version 0.2.0`，`InstallLocation` 指向 E 盘上的 CloudGameHub 目录，但该目录已不存在。
+- 原因：安装脚本没有设置 `DisableDirPage`，Inno Setup 默认为 `auto`——只要注册表里有相同 AppId 的旧安装记录，就隐藏目录页并沿用旧目录；`UsePreviousAppDir` 默认 `yes` 又让这条过期路径成了默认值。这不是 Windows 的限制，是安装脚本的疏漏。
+- 处置：**返修 0.3.0 安装器**（不升版本号、不改 ZIP）：设置 `DisableDirPage=no`、`UsePreviousAppDir=no`，每次显示目录页并默认当前用户路径；重制并替换发布页的 setup 与校验文件。见 [0.3.0-installer-fix.md](milestones/0.3.0-installer-fix.md)、`D-015`。
+
 ## 2026-12-14 · 云游戏一站式入口与后续建议
 
 - 来源：用户提供的 Gemini 分享页后续讨论与 8 张聊天截图；原始截图未入库。

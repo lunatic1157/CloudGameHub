@@ -51,7 +51,7 @@ npm run package:installer   # 可选：需要本机安装 Inno Setup 6
 - `dist/SHA256SUMS.txt`：下载校验（包含已产出的全部文件）。
 - `dist/package-audit.json`：版本与白名单审计摘要。
 
-安装包只是用 Inno Setup 把 `app/CloudGameHub-win32-x64/` 包一层：脚本在 `installer/CloudGameHub.iss`，`scripts/package-installer.js` 负责查找 `ISCC.exe`（可用环境变量 `INNO_SETUP` 指定路径）、传入版本号并追加 SHA-256。它使用英文安装向导、默认安装到当前用户目录（`PrivilegesRequired=lowest`，不弹 UAC），不写注册表启动项；卸载默认保留 `%APPDATA%/CloudGameHub` 里的列表和登录资料。找不到 Inno Setup 时脚本会明确报错，不影响便携 ZIP 的构建。
+安装包只是用 Inno Setup 把 `app/CloudGameHub-win32-x64/` 包一层：脚本在 `installer/CloudGameHub.iss`，`scripts/package-installer.js` 负责查找 `ISCC.exe`（可用环境变量 `INNO_SETUP` 指定路径）、传入版本号并追加 SHA-256。它使用英文安装向导；每次运行都显示安装目录页（`DisableDirPage=no`），默认当前用户的 `%LOCALAPPDATA%\Programs\CloudGameHub`（`PrivilegesRequired=lowest`，不弹 UAC），不继承旧安装记录中的路径（`UsePreviousAppDir=no`），可自行选择其他目录。不写注册表启动项；卸载默认保留 `%APPDATA%/CloudGameHub` 里的列表和登录资料。找不到 Inno Setup 时脚本会明确报错，不影响便携 ZIP 的构建。
 
 打包覆盖同名本机产物，先关闭该目录中的旧 EXE。当前未签名；签名版由维护者配置自己的证书，不在仓库存放密钥。
 

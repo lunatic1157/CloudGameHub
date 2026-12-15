@@ -96,7 +96,7 @@ HTTPS 登录、认证与支付弹窗按普通网页保留，不表示所有服�
 
 **安装包（Inno Setup）**
 
-运行新的 `CloudGameHub-0.3.0-setup.exe` 覆盖安装即可，安装程序会提示关闭正在运行的实例；`%APPDATA%/CloudGameHub` 不会被清除，快捷方式也不需要重建。卸载走系统“应用和功能”，卸载默认同样保留登录资料。
+运行新的 `CloudGameHub-0.3.0-setup.exe` 覆盖安装即可，安装程序会提示关闭正在运行的实例；每次都会显示安装目录页，默认 `%LOCALAPPDATA%\Programs\CloudGameHub`，可点 Browse… 自行改到其他位置。`%APPDATA%/CloudGameHub` 不会被清除，快捷方式也不需要重建。卸载走系统“应用和功能”，卸载默认同样保留登录资料。
 
 ## 数据位置与“安全与数据”
 

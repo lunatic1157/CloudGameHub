@@ -17,6 +17,12 @@ AppSupportURL=https://github.com/lunatic1157/CloudGameHub/issues
 AppUpdatesURL=https://github.com/lunatic1157/CloudGameHub/releases
 DefaultDirName={autopf}\CloudGameHub
 DefaultGroupName=CloudGameHub
+; 0.3.0 shipped without these and Inno Setup's default DisableDirPage=auto
+; hid the destination page whenever an older AppId install record existed
+; (even a stale one). Always show the page and start from the per-user
+; default instead of silently inheriting the previous directory.
+DisableDirPage=no
+UsePreviousAppDir=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
