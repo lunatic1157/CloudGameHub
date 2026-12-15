@@ -54,7 +54,7 @@ async function run(api){
     check('rail renders one button per game',await ui("document.querySelectorAll('#games .game-item').length")===2);
     await ui("document.getElementById('settings').click()");await pause(300);
     const prefs=await ui(`({open:document.getElementById('preferences').open,update:!!document.getElementById('check-update'),shortcut:!!document.getElementById('shortcut-section'),version:document.getElementById('version').textContent})`);
-    check('settings expose shortcut and update controls',prefs.open&&prefs.update&&prefs.shortcut&&prefs.version==='CloudGameHub 0.2.0');
+    check('settings expose shortcut and update controls',prefs.open&&prefs.update&&prefs.shortcut&&prefs.version==='CloudGameHub '+require('../package.json').version);
     await ui("document.querySelector('[data-close=preferences]').click()");await pause(200);
     await ui("document.getElementById('edit').click()");await pause(300);
     const editorState=await ui(`({open:document.getElementById('editor').open,iconHidden:document.getElementById('icon-field').hidden,restoreDisabled:document.getElementById('restore-icon').disabled,single:document.getElementById('single-session').checked})`);
