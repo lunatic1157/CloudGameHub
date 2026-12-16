@@ -22,7 +22,8 @@ if (probe) process.on('uncaughtException', error => {
 app.setPath('userData', root);
 app.setPath('sessionData', path.join(root, 'browser'));
 app.setPath('crashDumps', path.join(root, 'crashes'));
-app.setAppUserModelId('org.cloudgamehub.desktop');
+const APP_USER_MODEL_ID = 'org.cloudgamehub.desktop.v2';
+app.setAppUserModelId(APP_USER_MODEL_ID);
 
 const uiFile = path.join(__dirname, 'ui', 'index.html');
 const noticeFile = path.join(__dirname, 'ui', 'notice.html');
@@ -689,7 +690,7 @@ async function createGameShortcut(payload = {}) {
     description: `CloudGameHub - ${cleanShortcutGameName(game.name)}`,
     icon: icon.icon,
     iconIndex: 0,
-    appUserModelId: 'org.cloudgamehub.desktop'
+    appUserModelId: `${APP_USER_MODEL_ID}.game.${game.id}`
   };
   const stagingDir = shortcutStagingDirectory(dir);
   if (!stagingDir) {
@@ -768,7 +769,7 @@ async function createShortcut(payload = {}) {
       icon: process.execPath,
       iconIndex: 0,
       description: 'CloudGameHub',
-      appUserModelId: 'org.cloudgamehub.desktop'
+      appUserModelId: APP_USER_MODEL_ID
     });
   } catch (error) {
     throw new Error(`无法创建快捷方式（${shortcutPath}）：${error.message}。请检查目录权限或确认桌面未被 OneDrive/安全软件限制写入。`);

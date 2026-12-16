@@ -74,7 +74,7 @@ async function run(api){
     check('shortcut file is written under the probe root',fs.existsSync(shortcut.path)&&shortcut.path.startsWith(root));
     const link=shell.readShortcutLink(shortcut.path);
     check('shortcut targets the running executable',link.target===process.execPath);
-    check('shortcut carries the app user model id',link.appUserModelId==='org.cloudgamehub.desktop');
+    check('shortcut carries the app user model id',link.appUserModelId==='org.cloudgamehub.desktop.v2');
     const again=await api.createShortcut({target:'desktop',overwrite:false});
     check('declining overwrite leaves the existing shortcut',again.canceled===true);
 

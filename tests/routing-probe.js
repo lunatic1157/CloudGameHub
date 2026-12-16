@@ -407,9 +407,9 @@ async function scenarioNormalAndShortcuts(runRoot, args) {
     const exe = require('electron');
     let link = await hostCommand(child, root, 'readShortcut', { shortcutPath: desktopA });
     args.linkEvidence.push({ file: path.basename(desktopA), link });
-    check(args, 'UI-created shortcut carries target, cwd, locate args and AUMID',
+    check(args, 'UI-created shortcut carries target, cwd, locate args and its own game AUMID',
       samePath(link.target, exe) && samePath(link.cwd, path.dirname(exe)) && link.args === `--game=${A.id}` &&
-      link.appUserModelId === 'org.cloudgamehub.desktop');
+      link.appUserModelId === `org.cloudgamehub.desktop.v2.game.${A.id}`);
     const icoPath = path.join(root, 'shortcut-icons', A.id + '.ico');
     check(args, 'game icon is packaged to a PNG-in-ICO with the UTF-16 PNG header', fs.existsSync(icoPath) &&
       samePath(link.icon, icoPath) && fs.readFileSync(icoPath).subarray(0, 6).equals(Buffer.from([0, 0, 1, 0, 1, 0])));

@@ -52,8 +52,8 @@ Name: "startmenuicon"; Description: "Create a Start Menu shortcut"; GroupDescrip
 Source: "..\app\CloudGameHub-win32-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autodesktop}\CloudGameHub"; Filename: "{app}\CloudGameHub.exe"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "org.cloudgamehub.desktop"
-Name: "{autoprograms}\CloudGameHub"; Filename: "{app}\CloudGameHub.exe"; WorkingDir: "{app}"; Tasks: startmenuicon; AppUserModelID: "org.cloudgamehub.desktop"
+Name: "{autodesktop}\CloudGameHub"; Filename: "{app}\CloudGameHub.exe"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "org.cloudgamehub.desktop.v2"
+Name: "{autoprograms}\CloudGameHub"; Filename: "{app}\CloudGameHub.exe"; WorkingDir: "{app}"; Tasks: startmenuicon; AppUserModelID: "org.cloudgamehub.desktop.v2"
 
 [Run]
 Filename: "{app}\CloudGameHub.exe"; Description: "{cm:LaunchProgram,CloudGameHub}"; Flags: nowait postinstall skipifsilent
