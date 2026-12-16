@@ -46,8 +46,8 @@ npm run package:installer   # 可选：需要本机安装 Inno Setup 6
 `config/electron-checksums.json` 固定 Windows x64 运行时 ZIP 的官方 SHA-256，缓存也必须通过校验。更新 Electron 时一起从官方 Release 核对版本与摘要，不关闭校验来处理网络问题。
 
 - `app/CloudGameHub-win32-x64/`：便携程序目录。
-- `dist/CloudGameHub-0.3.1-win-x64.zip`：下载包。
-- `dist/CloudGameHub-0.3.1-setup.exe`：Inno Setup 安装包（可选产物，需本机 `ISCC.exe`）。
+- `dist/CloudGameHub-0.3.2-win-x64.zip`：下载包。
+- `dist/CloudGameHub-0.3.2-setup.exe`：Inno Setup 安装包（可选产物，需本机 `ISCC.exe`）。
 - `dist/SHA256SUMS.txt`：下载校验（包含已产出的全部文件）。
 - `dist/package-audit.json`：版本与白名单审计摘要。
 
