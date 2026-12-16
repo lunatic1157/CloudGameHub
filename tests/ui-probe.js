@@ -61,6 +61,9 @@ async function run(api){
   await capture(launcher,path.join(root,'05-settings.png'));
   await launcher.webContents.executeJavaScript("document.querySelector('[data-close=preferences]').click()");await pause(200);
   launcher.minimize();await pause(150);check('native minimize remains available',launcher.isMinimized());launcher.restore();await pause(150);check('native restore retains launcher',launcher.isVisible()&&!launcher.isMinimized());
+  const restoredArea=launcher.contentView.getBounds();const restoredDraft=api.drafts.get(api.snapshot().selected);
+  check('native restore keeps the live draft sized to the client area',!!restoredDraft&&restoredDraft.view.getVisible()&&
+    restoredDraft.view.getBounds().width===restoredArea.width-64&&restoredDraft.view.getBounds().height===restoredArea.height-40);
   fs.writeFileSync(path.join(root,'report.json'),JSON.stringify({status:'PASS',checks,metrics,limits:'Anonymous official homepage and favicon inspection only. No login or gameplay acceptance.'},null,2));
 }
 module.exports={run,capture};

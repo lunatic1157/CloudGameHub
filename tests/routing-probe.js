@@ -79,15 +79,19 @@ async function describe(api) {
   return {
     pid: process.pid,
     launcherVisible: api.launcher && !api.launcher.isDestroyed() ? api.launcher.isVisible() : false,
+    launcherMinimized: api.launcher && !api.launcher.isDestroyed() ? api.launcher.isMinimized() : false,
+    launcherContent: api.launcher && !api.launcher.isDestroyed() ? api.launcher.contentView.getBounds() : null,
     launcherMode: api.getLauncherMode(),
     railMenuOpen: api.isRailMenuOpen(),
     selected: snap.selected,
     hasDraft: snap.hasDraft,
     pageStatus: snap.pageStatus,
     gameCount: snap.games.length,
+    powerBlocker: api.getPowerSaveBlockerState ? api.getPowerSaveBlockerState() : null,
     windows: snap.windows,
     drafts: [...api.drafts.entries()].map(([gameId, record]) => ({
-      gameId, webContentsId: record.view.webContents.id, url: record.view.webContents.getURL()
+      gameId, webContentsId: record.view.webContents.id, url: record.view.webContents.getURL(),
+      bounds: record.view.getBounds(), visible: record.view.getVisible()
     })),
     hosts: [...api.games.values()].map(h => ({
       id: h.id,
@@ -95,7 +99,11 @@ async function describe(api) {
       webContentsId: h.record.view.webContents.id,
       url: h.record.view.webContents.getURL(),
       visible: h.win.isVisible(),
-      focused: h.win.isFocused()
+      focused: h.win.isFocused(),
+      minimized: h.win.isMinimized(),
+      content: h.win.contentView.getBounds(),
+      view: h.record.view.getBounds(),
+      viewVisible: h.record.view.getVisible()
     })),
     ...(ui || {})
   };
@@ -153,6 +161,43 @@ async function handleHostCommand(api, command) {
       const file = path.join(api.root, command.fileName || 'window-capture.png');
       fs.writeFileSync(file, own.thumbnail.toPNG());
       return { path: file, size: own.thumbnail.getSize() };
+    }
+    case 'captureHostWindow': {
+      const { desktopCapturer, screen } = require('electron');
+      const h = findHost(api, command.hostId);
+      await pause(500);
+      const [width, height] = h.win.getSize();
+      const scale = screen.getDisplayMatching(h.win.getBounds()).scaleFactor;
+      const sources = await desktopCapturer.getSources({
+        types: ['window'], thumbnailSize: { width: Math.round(width * scale), height: Math.round(height * scale) }
+      });
+      const own = sources.find(s => s.id === h.win.getMediaSourceId());
+      if (!own || own.thumbnail.isEmpty()) throw new Error('own-host-window capture unavailable');
+      const file = path.join(api.root, command.fileName || 'host-window-capture.png');
+      fs.writeFileSync(file, own.thumbnail.toPNG());
+      return { path: file, size: own.thumbnail.getSize() };
+    }
+    case 'minimizeLauncher': {
+      api.launcher.minimize();
+      return { minimized: api.launcher.isMinimized() };
+    }
+    case 'restoreLauncher': {
+      api.launcher.restore();
+      return { minimized: api.launcher.isMinimized() };
+    }
+    case 'resizeLauncher': {
+      api.launcher.setSize(command.width, command.height);
+      return { content: api.launcher.contentView.getBounds() };
+    }
+    case 'minimizeHost': {
+      const h = findHost(api, command.hostId);
+      h.win.minimize();
+      return { minimized: h.win.isMinimized() };
+    }
+    case 'evalDraft': {
+      const draft = api.drafts.get(command.gameId);
+      if (!draft) throw new Error('draft not found: ' + command.gameId);
+      return draft.view.webContents.executeJavaScript(command.code);
     }
     case 'closeRailMenu': api.closeRailMenu(); return { closed: true };
     case 'key': {
@@ -738,6 +783,130 @@ async function scenarioMultiSilentClose(runRoot, args) {
   }
 }
 
+async function scenarioF014RestoreLayout(runRoot, args) {
+  const root = newRoot(runRoot, 'f014-restore');
+  const fa = await fixture();
+  const fb = await fixture();
+  resetControl(root);
+  const store = new Store(root, true);
+  const a0 = store.upsert({ name: '唤醒白屏甲', url: fa.url, singleSession: false });
+  const b0 = store.upsert({ name: '唤醒白屏乙', url: fb.url, singleSession: false });
+  const A = store.data.games.find(g => g.id === a0.id);
+  const B = store.data.games.find(g => g.id === b0.id);
+  const child = spawnProbe(root, []);
+  child._root = root;
+  const near = (a, b) => Math.abs(a - b) <= 1;
+  const draftFits = (draft, content) => Boolean(draft && draft.visible && content &&
+    draft.bounds.x === 64 && draft.bounds.y === 40 &&
+    near(draft.bounds.width, content.width - 64) && near(draft.bounds.height, content.height - 40));
+  const hostFits = (host, top) => Boolean(host && host.viewVisible && host.content.width > 0 && host.content.height > 0 &&
+    host.view.x === 0 && host.view.y === top && near(host.view.width, host.content.width) &&
+    near(host.view.height, host.content.height - top));
+  const evalDraft = async (gameId, code) => hostCommand(child, root, 'evalDraft', { gameId, code });
+  const draftReady = async gameId => {
+    await until(async () => {
+      try { return await evalDraft(gameId, "document.readyState === 'complete'"); } catch { return false; }
+    }, 15000, `F-014 draft ${gameId} ready`);
+  };
+
+  try {
+    let st = await readyFor(root, child);
+    await until(() => fa.loads() >= 1, 10000, 'F-014 A draft fixture load');
+    await draftReady(A.id);
+    st = await waitState(child, root, value => value.selected === A.id && value.drafts.some(d => d.gameId === A.id), 8000, 'F-014 initial draft');
+    const initial = st.drafts.find(d => d.gameId === A.id);
+    const initialContent = st.launcherContent;
+    const initialNonce = await evalDraft(A.id, 'nonce');
+    check(args, 'F-014 setup: launcher draft fills the client area before minimize', draftFits(initial, initialContent));
+    check(args, '防息屏: launcher-only startup has no display-sleep blocker',
+      st.powerBlocker && st.powerBlocker.type === 'prevent-display-sleep' && st.powerBlocker.started === false);
+
+    await hostCommand(child, root, 'minimizeLauncher');
+    st = await waitState(child, root, value => value.launcherMinimized === true, 5000, 'F-014 launcher minimized');
+    const minimized = st.drafts.find(d => d.gameId === A.id);
+    check(args, 'F-014 minimize: a minimized launcher reports 0×0 content while the draft keeps its last valid bounds',
+      st.launcherContent.width === 0 && st.launcherContent.height === 0 &&
+      minimized.bounds.width > 0 && minimized.bounds.height > 0);
+
+    const second = spawnProbe(root, [`--game=${A.id}`]);
+    await waitExit(second, 10000);
+    st = await waitState(child, root, value => value.launcherMinimized === false && value.launcherVisible === true && value.selected === A.id,
+      8000, 'F-014 locate restores minimized launcher');
+    const restored = st.drafts.find(d => d.gameId === A.id);
+    check(args, 'F-014: locating the same game shortcut after minimize restores a nonzero, correctly sized draft view',
+      draftFits(restored, st.launcherContent));
+    check(args, 'F-014: shortcut restore keeps the same live WebContents and fixture DOM (no reload/recreate)',
+      restored.webContentsId === initial.webContentsId && (await evalDraft(A.id, 'nonce')) === initialNonce);
+    args.screenshots.push(await hostCommand(child, root, 'captureWindow', { fileName: 'f014-launcher-restored.png' }));
+
+    await hostCommand(child, root, 'minimizeLauncher');
+    await waitState(child, root, value => value.launcherMinimized === true, 5000, 'F-014 minimized for plain restore');
+    await hostCommand(child, root, 'restoreLauncher');
+    st = await waitState(child, root, value => value.launcherMinimized === false && value.launcherVisible === true, 5000, 'F-014 plain restore');
+    check(args, 'F-014 control: ordinary restore without a shortcut still lays out the draft',
+      draftFits(st.drafts.find(d => d.gameId === A.id), st.launcherContent));
+
+    await hostCommand(child, root, 'minimizeLauncher');
+    await waitState(child, root, value => value.launcherMinimized === true, 5000, 'F-014 minimized before other-game shortcut');
+    const other = spawnProbe(root, [`--game=${B.id}`]);
+    await waitExit(other, 10000);
+    st = await waitState(child, root, value => value.launcherMinimized === false && value.launcherVisible === true &&
+      value.selected === B.id && value.drafts.some(d => d.gameId === B.id), 8000, 'F-014 other game located after minimize');
+    await draftReady(B.id);
+    st = await hostCommand(child, root, 'state');
+    check(args, 'F-014: a different game shortcut received while minimized creates a new draft that gets valid bounds after restore',
+      draftFits(st.drafts.find(d => d.gameId === B.id), st.launcherContent));
+    check(args, 'F-014: the previous game draft stays hidden with its live nonce and nonzero bounds',
+      st.drafts.some(d => d.gameId === A.id && d.visible === false && d.bounds.width > 0 &&
+        d.bounds.height > 0) && (await evalDraft(A.id, 'nonce')) === initialNonce);
+
+    const beforeHost = await hostCommand(child, root, 'state');
+    const launched = await hostCommand(child, root, 'command', { name: 'launch', payload: null });
+    check(args, 'F-014 host setup: launcher launch command opens the independent host', launched.ok === true);
+    st = await waitState(child, root, value => value.hosts.length === 1 && value.hosts[0].gameId === B.id, 12000, 'F-014 host opened');
+    await pause(300);
+    const hostId = st.hosts[0].id;
+    const hostNonce = await hostCommand(child, root, 'evalHost', { hostId, code: 'nonce' });
+    check(args, '防息屏: the first host starts the display-sleep blocker instead of app-suspension',
+      st.powerBlocker && st.powerBlocker.type === 'prevent-display-sleep' && st.powerBlocker.started === true);
+    check(args, '防息屏: blocker was stopped before any host existed', beforeHost.powerBlocker.started === false);
+
+    await hostCommand(child, root, 'minimizeHost', { hostId });
+    st = await waitState(child, root, value => value.hosts[0].minimized === true, 5000, 'F-014 host minimized');
+    const hostBeforeResize = st.hosts[0];
+    check(args, 'F-014 host: a minimized host keeps its last valid (nonzero) view bounds',
+      hostBeforeResize.view.width > 0 && hostBeforeResize.view.height > 0);
+    await hostCommand(child, root, 'resizeLauncher', { width: 1100, height: 760 });
+    st = await waitState(child, root, value => value.hosts[0].minimized === true &&
+      near(value.launcherContent.width, 1100) && near(value.launcherContent.height, 760), 5000, 'F-014 launcher resized');
+    check(args, 'F-014 host: a layout triggered by resizing another window must not wipe a minimized host to 0×0',
+      st.hosts[0].view.width === hostBeforeResize.view.width && st.hosts[0].view.height === hostBeforeResize.view.height &&
+      st.hosts[0].view.width > 0 && st.hosts[0].view.height > 0);
+
+    const third = spawnProbe(root, [`--game=${B.id}`]);
+    await waitExit(third, 10000);
+    st = await waitState(child, root, value => value.hosts[0].minimized === false && value.hosts[0].visible === true,
+      8000, 'F-014 locate shortcut restores minimized host');
+    const restoredHost = st.hosts[0];
+    check(args, 'F-014 host: the locate shortcut restores a correctly sized nonzero game view',
+      hostFits(restoredHost, 40) && restoredHost.webContentsId === hostBeforeResize.webContentsId);
+    check(args, 'F-014 host: restore keeps the live game WebContents and DOM state (no reload)',
+      (await hostCommand(child, root, 'evalHost', { hostId, code: 'nonce' })) === hostNonce);
+    args.screenshots.push(await hostCommand(child, root, 'captureHostWindow', { hostId, fileName: 'f014-host-restored.png' }));
+
+    await hostCommand(child, root, 'closeHost', { hostId });
+    st = await waitState(child, root, value => value.hosts.length === 0 && value.powerBlocker.started === false,
+      10000, 'F-014 closing last host stops blocker');
+    check(args, '防息屏: closing the last host stops the display-sleep blocker', st.powerBlocker.started === false);
+    await hostCommand(child, root, 'quit');
+    assert.equal(await waitExit(child, 15000), 0);
+  } finally {
+    await stopChild(child);
+    fa.close();
+    fb.close();
+  }
+}
+
 async function run() {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const runRoot = path.resolve(APP_ROOT, 'output', `routing-${stamp}`);
@@ -749,7 +918,8 @@ async function run() {
     scenarioSilentExitAndFlush,
     scenarioOrdinarySilentReveal,
     scenarioInvalidCold,
-    scenarioMultiSilentClose
+    scenarioMultiSilentClose,
+    scenarioF014RestoreLayout
   ];
   try {
     for (const scenario of scenarios) {

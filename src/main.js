@@ -23,6 +23,7 @@ app.setPath('userData', root);
 app.setPath('sessionData', path.join(root, 'browser'));
 app.setPath('crashDumps', path.join(root, 'crashes'));
 const APP_USER_MODEL_ID = 'org.cloudgamehub.desktop.v2';
+const POWER_SAVE_BLOCKER_TYPE = 'prevent-display-sleep';
 app.setAppUserModelId(APP_USER_MODEL_ID);
 
 const uiFile = path.join(__dirname, 'ui', 'index.html');
@@ -127,6 +128,8 @@ function layout() {
     const { width: w, height: h } = launcher.contentView.getBounds();
     for (const r of drafts.values()) {
       r.view.setVisible(r.game.id === selected && !overlay);
+      // Minimized (or otherwise zero-area) windows must not wipe the live page's bounds.
+      if (w <= 0 || h <= 0) continue;
       r.view.setBounds({ x: RAIL_WIDTH, y: BAR_HEIGHT, width: Math.max(0, w - RAIL_WIDTH), height: Math.max(0, h - BAR_HEIGHT) });
     }
   }
@@ -135,7 +138,7 @@ function layout() {
     syncWindowControls(h.win);
     const { width: w, height } = h.win.contentView.getBounds();
     const top = h.win.isFullScreen() ? 0 : BAR_HEIGHT;
-    h.record.view.setBounds({ x: 0, y: top, width: w, height: Math.max(0, height - top) });
+    if (w > 0 && height > 0) h.record.view.setBounds({ x: 0, y: top, width: w, height: Math.max(0, height - top) });
     h.record.view.setVisible(true);
   }
 }
@@ -491,7 +494,7 @@ function openHostWindow(record, { forceFullscreen = false, replaceDraft = true, 
   win.contentView.addChildView(record.view); // same view, same WebContents, same session, no navigation
   win.loadFile(uiFile, { query: { game: '1' } });
   bindKeys(win.webContents, () => win, record.game.id);
-  for (const event of ['resize', 'resized', 'maximize', 'unmaximize']) win.on(event, layout);
+  for (const event of ['resize', 'resized', 'maximize', 'unmaximize', 'restore']) win.on(event, layout);
   win.on('enter-full-screen', () => { layout(); publish(); });
   win.on('leave-full-screen', () => { layout(); publish(); });
   win.on('closed', () => {
@@ -518,7 +521,7 @@ function openHostWindow(record, { forceFullscreen = false, replaceDraft = true, 
     layout();
     publish();
   });
-  if (blocker === undefined) blocker = powerSaveBlocker.start('prevent-app-suspension');
+  if (blocker === undefined) blocker = powerSaveBlocker.start(POWER_SAVE_BLOCKER_TYPE);
   if (!quiet) notice = '当前网页已转入独立窗口；登录状态保存在本机，可在官网手动切换账号。';
   if (replaceDraft && wasDraft && selected === record.game.id && !effectiveSingleSession(record.game)) makeDraft(record.game);
   if (loadUrl) record.view.webContents.loadURL(record.game.url).catch(() => {});
@@ -1357,7 +1360,7 @@ async function start() {
   });
   launcher.setMenu(null);
   registerIPC();
-  for (const event of ['resize', 'resized', 'maximize', 'unmaximize']) launcher.on(event, layout);
+  for (const event of ['resize', 'resized', 'maximize', 'unmaximize', 'restore']) launcher.on(event, layout);
   launcher.on('close', event => {
     if (!quitting && games.size) { event.preventDefault(); launcher.hide(); launcherMode = 'hidden-for-game'; }
     else { for (const r of drafts.values()) dispose(r); drafts.clear(); }
@@ -1383,7 +1386,8 @@ async function start() {
       applyLaunchRoute, launchShortcutGame, queueLaunchRoute, openRailMenu, showLauncher, snapshot,
       closeRailMenu, isRailMenuOpen: () => Boolean(activeRailMenu), getLauncherMode: () => launcherMode,
       clearLoginData, resetAllData, openDataDirectory, showNoticeReview,
-      getNoticeWindow: () => noticeWindow, getDataOperationBusy: () => dataOperationBusy
+      getNoticeWindow: () => noticeWindow, getDataOperationBusy: () => dataOperationBusy,
+      getPowerSaveBlockerState: () => ({ type: POWER_SAVE_BLOCKER_TYPE, started: blocker !== undefined && powerSaveBlocker.isStarted(blocker) })
     };
     try { await require('../tests/electron-probe').run(api); }
     catch (e) { fs.writeFileSync(path.join(root, 'failure.txt'), e.stack); process.exitCode = 1; }
