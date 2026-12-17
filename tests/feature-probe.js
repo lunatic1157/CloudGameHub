@@ -104,6 +104,88 @@ async function run(api){
     check('launcher can remount after the window closed',(await cmd('loadDraft',{id:single.id})).ok&&api.drafts.has(single.id));
     check('other entries keep two live pages',api.drafts.has(a.id)&&api.drafts.has(b.id));
 
+    // Per-game mute toggle: syncs between launcher draft and standalone host window, never persisted.
+    await cmd('select',a.id);
+    await pause(200);
+    check('game starts unmuted',api.drafts.get(a.id).view.webContents.isAudioMuted()===false);
+    await cmd('toggleMute',a.id);
+    await pause(150);
+    check('toggleMute mutes launcher draft for selected game only',
+      api.drafts.get(a.id).view.webContents.isAudioMuted()===true &&
+      api.drafts.get(b.id).view.webContents.isAudioMuted()===false);
+    const muteHost=api.launchRecord(api.drafts.get(a.id));
+    await pause(400);
+    check('muted state propagates to standalone host window and replaced draft',
+      muteHost.record.view.webContents.isAudioMuted()===true &&
+      api.drafts.get(a.id)?.view.webContents.isAudioMuted()===true);
+    await muteHost.win.webContents.executeJavaScript("window.hub.command('toggleMute')");
+    await pause(200);
+    check('unmuting from standalone host syncs back to launcher draft',
+      muteHost.record.view.webContents.isAudioMuted()===false &&
+      api.drafts.get(a.id)?.view.webContents.isAudioMuted()===false);
+    check('mute state is runtime-only and not written to catalog store',
+      store.data.games.every(item=>item.muted===undefined));
+    await cmd('closeWindow',muteHost.id);
+    await pause(400);
+
+    // Friendly crash recovery: launcher draft & standalone host window recover in-place with session intact.
+    await cmd('select',b.id);
+    await pause(250);
+    const bDraft=api.drafts.get(b.id);
+    const bOldId=bDraft.view.webContents.id;
+    await bDraft.session.cookies.set({url:f.url,name:'cgh_crash_keep',value:'draft1'});
+    bDraft.view.webContents.forcefullyCrashRenderer();
+    await until(()=>bDraft.crashed===true,5000);
+    await pause(200);
+    const crashedPlaceholder=await ui(`({hidden:document.getElementById('placeholder').hidden,recoverHidden:document.getElementById('placeholder-recover').hidden,launchDisabled:document.getElementById('launch').disabled})`);
+    check('crashed launcher draft hides WebContentsView and shows recovery placeholder',
+      bDraft.view.getVisible()===false &&
+      crashedPlaceholder.hidden===false &&
+      crashedPlaceholder.recoverHidden===false &&
+      crashedPlaceholder.launchDisabled===true);
+    await cmd('recoverCrashed',b.id);
+    await until(()=>!bDraft.crashed&&bDraft.status==='页面已加载',6000);
+    await pause(200);
+    const bCookies=await bDraft.session.cookies.get({name:'cgh_crash_keep'});
+    check('crashed launcher draft recovers cleanly in-place and preserves session cookie',
+      bDraft.view.webContents.id!==bOldId &&
+      bDraft.view.getVisible()===true &&
+      bCookies.length===1 && bCookies[0].value==='draft1');
+
+    await cmd('select',single.id);
+    await pause(200);
+    const crashHost=api.launchRecord(api.drafts.get(single.id));
+    await until(()=>!crashHost.record.crashed&&crashHost.record.view.webContents.getURL().includes('/single'),5000);
+    await crashHost.record.session.cookies.set({url:f.url,name:'cgh_host_keep',value:'host1'});
+    const hostOldId=crashHost.record.view.webContents.id;
+    crashHost.record.view.webContents.forcefullyCrashRenderer();
+    await until(()=>crashHost.record.crashed===true,5000);
+    await pause(200);
+    const hostCrashUi=await crashHost.win.webContents.executeJavaScript(`({
+      recoveryHidden: document.getElementById('crash-recovery').hidden,
+      reloadText: document.getElementById('crash-reload')?.textContent || ''
+    })`);
+    check('crashed standalone host keeps window open, hides crashed view, and shows recovery panel',
+      !crashHost.win.isDestroyed() &&
+      api.games.size===1 &&
+      crashHost.record.view.getVisible()===false &&
+      hostCrashUi.recoveryHidden===false &&
+      hostCrashUi.reloadText.includes('重新载入'));
+    await crashHost.win.webContents.executeJavaScript("window.hub.command('recoverCrashed')");
+    await until(()=>!crashHost.record.crashed&&crashHost.record.status==='页面已加载',6000);
+    await pause(200);
+    const hostRecoverUi=await crashHost.win.webContents.executeJavaScript(`({recoveryHidden: document.getElementById('crash-recovery').hidden})`);
+    const hostCookies=await crashHost.record.session.cookies.get({name:'cgh_host_keep'});
+    check('crashed standalone host recovers in-place without closing window and preserves session cookie',
+      !crashHost.win.isDestroyed() &&
+      api.games.size===1 &&
+      crashHost.record.view.webContents.id!==hostOldId &&
+      crashHost.record.view.getVisible()===true &&
+      hostRecoverUi.recoveryHidden===true &&
+      hostCookies.length===1 && hostCookies[0].value==='host1');
+    await cmd('closeWindow',crashHost.id);
+    await pause(400);
+
     fs.writeFileSync(path.join(root,'report.json'),JSON.stringify({status:'PASS',checks,limits:['Local fixture only; single-session recovery for real kurogames accounts is not verified.']},null,2));
   }finally{f.close();}
 }

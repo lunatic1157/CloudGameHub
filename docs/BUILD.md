@@ -46,12 +46,12 @@ npm run package:installer   # 可选：需要本机安装 Inno Setup 6
 `config/electron-checksums.json` 固定 Windows x64 运行时 ZIP 的官方 SHA-256，缓存也必须通过校验。更新 Electron 时一起从官方 Release 核对版本与摘要，不关闭校验来处理网络问题。
 
 - `app/CloudGameHub-win32-x64/`：便携程序目录。
-- `dist/CloudGameHub-0.3.2-win-x64.zip`：下载包。
-- `dist/CloudGameHub-0.3.2-setup.exe`：Inno Setup 安装包（可选产物，需本机 `ISCC.exe`）。
+- `dist/CloudGameHub-0.3.3-win-x64.zip`：下载包。
+- `dist/CloudGameHub-0.3.3-setup.exe`：Inno Setup 安装包（可选产物，需本机 `ISCC.exe`）。
 - `dist/SHA256SUMS.txt`：下载校验（包含已产出的全部文件）。
 - `dist/package-audit.json`：版本与白名单审计摘要。
 
-安装包只是用 Inno Setup 把 `app/CloudGameHub-win32-x64/` 包一层：脚本在 `installer/CloudGameHub.iss`，`scripts/package-installer.js` 负责查找 `ISCC.exe`（可用环境变量 `INNO_SETUP` 指定路径）、传入版本号并追加 SHA-256。它使用英文安装向导；每次运行都显示安装目录页（`DisableDirPage=no`），默认当前用户的 `%LOCALAPPDATA%\Programs\CloudGameHub`（`PrivilegesRequired=lowest`，不弹 UAC），不继承旧安装记录中的路径（`UsePreviousAppDir=no`），可自行选择其他目录。不写注册表启动项；卸载默认保留 `%APPDATA%/CloudGameHub` 里的列表和登录资料。找不到 Inno Setup 时脚本会明确报错，不影响便携 ZIP 的构建。
+安装包只是用 Inno Setup 把 `app/CloudGameHub-win32-x64/` 包一层：脚本在 `installer/CloudGameHub.iss`，`scripts/package-installer.js` 负责查找 `ISCC.exe`（可用环境变量 `INNO_SETUP` 指定路径）、传入版本号并追加 SHA-256。它使用英文安装向导；每次运行都显示安装目录页（`DisableDirPage=no`），首次安装默认为当前用户的 `%LOCALAPPDATA%\Programs\CloudGameHub`（`PrivilegesRequired=lowest`，不弹 UAC）；覆盖更新时若上次安装目录仍然存在，则默认沿用上次目录（`UsePreviousAppDir=yes`），若旧记录目录已不存在或被删除则由 `[Code]` 自动回落到当前用户默认目录，也可随时点击 `Browse…` 改选其他目录。不写注册表启动项；卸载默认保留 `%APPDATA%/CloudGameHub` 里的列表和登录资料。找不到 Inno Setup 时脚本会明确报错，不影响便携 ZIP 的构建。
 
 打包覆盖同名本机产物，先关闭该目录中的旧 EXE。当前未签名；签名版由维护者配置自己的证书，不在仓库存放密钥。
 

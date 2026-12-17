@@ -82,12 +82,12 @@ button {
   user-select: none
 }
 
-button:hover {
+button:where(:not(.swatch)):hover {
   background: var(--bg-surface-hover);
   border-color: var(--border-strong)
 }
 
-button:active {
+button:where(:not(.swatch)):active {
   background: var(--bg-surface-active)
 }
 
@@ -206,6 +206,22 @@ small {
   border-color: transparent;
   background: var(--bg-surface-hover);
   color: var(--ink)
+}
+
+.icon-button.is-audible {
+  color: var(--accent)
+}
+
+.icon-button.is-muted,button.is-muted {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-border)
+}
+
+.icon-button.is-muted:hover,button.is-muted:hover {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-border)
 }
 
 .native-controls-space {
@@ -337,18 +353,6 @@ nav.is-reordering {
   border-color: var(--accent-border)
 }
 
-.game-item.active::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 3px;
-  height: 20px;
-  border-radius: 2px;
-  background: var(--accent)
-}
-
 nav.is-reordering .game-item:not(.is-dragging) {
   opacity: .78
 }
@@ -390,6 +394,42 @@ nav.is-reordering .game-item:not(.is-dragging) {
   padding: 0 3px
 }
 
+.rail-badge {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-dialog);
+  border: 1px solid var(--border);
+  color: var(--ink-2);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none
+}
+
+.rail-badge svg {
+  width: 9px;
+  height: 9px
+}
+
+.rail-badge[data-state=muted],.rail-badge[data-state=error] {
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-bg)
+}
+
+.rail-badge[data-state=audible] {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft)
+}
+
 main {
   position: relative;
   flex: 1;
@@ -397,7 +437,7 @@ main {
   background: var(--bg-content)
 }
 
-#empty,#placeholder {
+#empty,#placeholder,.recovery-panel {
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -405,6 +445,15 @@ main {
   justify-content: center;
   padding: 0 24px 22px;
   text-align: center
+}
+
+.recovery-panel {
+  height: calc(100vh - var(--bar));
+  background: var(--bg-content)
+}
+
+body.is-fullscreen .recovery-panel {
+  height: 100vh
 }
 
 .empty-cloud {
@@ -621,6 +670,78 @@ legend {
 
 .pref-section {
   margin-top: 22px
+}
+
+.display-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px
+}
+
+.display-row .choice {
+  flex: 1;
+  margin-top: 0!important;
+  padding: 9px 11px;
+  font-size: 12px
+}
+
+#preferences {
+  width: 472px;
+  padding: 20px 24px
+}
+
+#preferences h2 {
+  margin-bottom: 14px
+}
+
+#preferences .pref-section {
+  margin-top: 14px
+}
+
+#preferences legend {
+  margin-bottom: 4px
+}
+
+#preferences .theme-modes {
+  margin-top: 4px
+}
+
+#preferences .theme-mode {
+  padding: 6px 8px
+}
+
+#preferences .theme-accents {
+  margin-top: 9px
+}
+
+#preferences .button-row {
+  margin-top: 6px
+}
+
+#preferences .button-row button {
+  padding: 6px 11px
+}
+
+#preferences .field-hint {
+  margin-top: 4px;
+  line-height: 1.4
+}
+
+#preferences .data-row {
+  margin-top: 4px
+}
+
+#preferences .data-actions {
+  margin-top: 8px
+}
+
+#preferences .version-row {
+  margin-top: 14px;
+  padding-top: 12px
+}
+
+#preferences .dialog-actions {
+  margin-top: 14px
 }
 
 .theme-modes {

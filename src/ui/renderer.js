@@ -349,6 +349,43 @@ async function openShortcutDialog(gameId, target) {
   await openDialog('shortcut-dialog');
 }
 
+function syncMuteButton(btn, muted, audible, scopeLabel) {
+  if (!btn) return;
+  const isMuted = Boolean(muted);
+  const isAudible = !isMuted && Boolean(audible);
+  btn.classList.toggle('is-muted', isMuted);
+  btn.classList.toggle('is-audible', isAudible);
+  btn.setAttribute('aria-pressed', String(isMuted));
+  const label = isMuted
+    ? `取消静音${scopeLabel}`
+    : (isAudible ? `静音${scopeLabel}（正在出声）` : `静音${scopeLabel}`);
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  const use = btn.querySelector('use');
+  if (use) use.setAttribute('href', isMuted ? '#i-mute' : '#i-volume');
+}
+
+function appendRailBadge(buttonEl, game) {
+  if (!game.crashed && !game.muted && !game.audible) return;
+  const badge = document.createElement('span');
+  badge.className = 'rail-badge';
+  if (game.crashed) {
+    badge.dataset.state = 'error';
+    badge.textContent = '!';
+  } else {
+    badge.dataset.state = game.muted ? 'muted' : 'audible';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', game.muted ? '#i-mute' : '#i-volume');
+    svg.append(use);
+    badge.append(svg);
+  }
+  buttonEl.append(badge);
+  const tag = game.crashed ? '网页进程已退出' : (game.muted ? '已静音' : '正在出声');
+  buttonEl.title = `${game.name} · ${tag}`;
+  buttonEl.setAttribute('aria-label', `${game.name}（${tag}）`);
+}
+
 function render(s) {
   if (drag) { pendingState = s; return; }
   state = s;
@@ -358,7 +395,19 @@ function render(s) {
   for (const e of document.querySelectorAll('.launcher-only')) e.hidden = !!s.gameWindow;
   for (const e of document.querySelectorAll('.game-only')) e.hidden = !s.gameWindow;
   $('launcher').hidden = !!s.gameWindow;
-  if (s.gameWindow) { $('title').textContent = s.name; return; }
+  if (s.gameWindow) {
+    $('title').textContent = s.name;
+    syncMuteButton($('mute-host'), s.muted, s.audible, '此游戏');
+    const crashed = Boolean(s.crashed);
+    $('crash-recovery').hidden = !crashed;
+    if (crashed) {
+      $('crash-title').textContent = `${s.name} 网页进程意外退出`;
+      const reasonText = s.crashReason ? `（原因：${s.crashReason}）` : '';
+      $('crash-detail').textContent = `官方网页渲染进程已停止响应${reasonText}，可点击下方按钮在当前窗口原地重新载入；本机登录状态仍保留。`;
+    }
+    return;
+  }
+  $('crash-recovery').hidden = true;
   $('title').textContent = 'CloudGameHub';
 
   const signature = JSON.stringify([s.selected, s.games]);
@@ -374,6 +423,7 @@ function render(s) {
       setIconImage(icon, game.icon);
       b.append(icon);
       bindRailItem(b, game);
+      appendRailBadge(b, game);
       $('games').append(b);
     }
     if (refocusGameId) {
@@ -387,21 +437,29 @@ function render(s) {
   const runningWindow = g ? s.windows.find(w => w.gameId === g.id) : null;
   const showRunningPlaceholder = Boolean(g && !s.hasDraft && runningWindow);
   const showClosedPlaceholder = Boolean(g && !s.hasDraft && !runningWindow);
+  const showCrashedPlaceholder = Boolean(g && s.hasDraft && s.crashed);
 
   $('empty').hidden = !!g;
-  $('placeholder').hidden = !(showRunningPlaceholder || showClosedPlaceholder);
-  if (showRunningPlaceholder || showClosedPlaceholder) {
+  $('placeholder').hidden = !(showRunningPlaceholder || showClosedPlaceholder || showCrashedPlaceholder);
+  if (showRunningPlaceholder || showClosedPlaceholder || showCrashedPlaceholder) {
     setIconImage($('placeholder-icon'), g.icon);
     $('placeholder-name').textContent = g.name;
-    $('placeholder-status').textContent = showRunningPlaceholder ? '已在独立窗口中运行' : '游戏窗口已关闭';
-    $('placeholder-detail').textContent = showRunningPlaceholder
-      ? (g.exclusiveSession
-        ? '单会话模式已暂停启动器内预览，避免同一账号互相顶号。'
-        : '游戏正在独立窗口中运行，启动器没有重复加载页面。')
-      : '点击下方按钮重新载入官网，本机登录状态已保留。';
+    if (showCrashedPlaceholder) {
+      $('placeholder-status').textContent = '网页进程意外退出';
+      const reasonText = s.crashReason ? `（原因：${s.crashReason}）` : '';
+      $('placeholder-detail').textContent = `当前官方网页渲染进程已停止响应${reasonText}，点击下方按钮可原地重新载入；本机登录状态已保留。`;
+    } else {
+      $('placeholder-status').textContent = showRunningPlaceholder ? '已在独立窗口中运行' : '游戏窗口已关闭';
+      $('placeholder-detail').textContent = showRunningPlaceholder
+        ? (g.exclusiveSession
+          ? '单会话模式已暂停启动器内预览，避免同一账号互相顶号。'
+          : '游戏正在独立窗口中运行，启动器没有重复加载页面。')
+        : '点击下方按钮重新载入官网，本机登录状态已保留。';
+    }
     $('placeholder-focus').hidden = !showRunningPlaceholder;
     $('placeholder-stop-load').hidden = !showRunningPlaceholder;
     $('placeholder-load').hidden = !showClosedPlaceholder;
+    $('placeholder-recover').hidden = !showCrashedPlaceholder;
     $('placeholder-tip').textContent = showRunningPlaceholder && s.notice && s.notice.startsWith('当前网页已在独立窗口中运行')
       ? s.notice
       : '';
@@ -409,9 +467,10 @@ function render(s) {
     $('placeholder-tip').textContent = '';
   }
 
-  $('launch').disabled = !g || showClosedPlaceholder;
+  $('launch').disabled = !g || showClosedPlaceholder || showCrashedPlaceholder;
   $('retry').disabled = !g || showRunningPlaceholder || showClosedPlaceholder;
-  for (const id of ['external', 'retry', 'edit', 'page-indicator']) $(id).hidden = !g;
+  for (const id of ['external', 'mute', 'retry', 'edit', 'page-indicator']) $(id).hidden = !g;
+  syncMuteButton($('mute'), s.muted, s.audible, '当前游戏');
 
   const status = s.pageStatus || '正在加载官网…';
   $('page-indicator').title = status;
@@ -449,9 +508,13 @@ function render(s) {
     const row = document.createElement('div');
     row.className = 'run-row';
     const name = document.createElement('span');
-    name.textContent = w.name;
+    const stateTag = w.crashed ? ' · 已崩溃' : (w.muted ? ' · 已静音' : (w.audible ? ' · 正在出声' : ''));
+    name.textContent = `${w.name}${stateTag}`;
+    const muteBtn = button(w.muted ? '取消静音' : '静音', () => command('toggleMute', w.gameId));
+    if (w.muted) muteBtn.classList.add('is-muted');
     row.append(
       name,
+      muteBtn,
       button('切回', () => command('focusWindow', w.id)),
       button('关闭', () => command('closeWindow', w.id))
     );
@@ -753,9 +816,14 @@ $('placeholder-focus').onclick = () => {
 };
 $('placeholder-stop-load').onclick = () => command('closeAndLoad', { id: state.selected }).catch(() => {});
 $('placeholder-load').onclick = () => command('loadDraft', { id: state.selected }).catch(() => {});
+$('placeholder-recover').onclick = () => command('recoverCrashed', state.selected).catch(() => {});
+$('crash-reload').onclick = () => command('recoverCrashed').catch(() => {});
+$('crash-launcher').onclick = () => command('showLauncher').catch(() => {});
+$('crash-close').onclick = () => command('closeSelf').catch(() => {});
 
 for (const [id, cmd] of [
   ['launch', 'launch'], ['retry', 'retry'], ['external', 'external'],
+  ['mute', 'toggleMute'], ['mute-host', 'toggleMute'],
   ['fullscreen', 'fullscreen'], ['show-launcher', 'showLauncher']
 ]) {
   $(id).onclick = () => command(cmd).catch(() => {});

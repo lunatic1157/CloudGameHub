@@ -52,6 +52,7 @@ const secure = {
 
 let launcher, store, selected = null, overlay = false, quitting = false, blocker;
 const drafts = new Map(), games = new Map(), gameSessions = new Map();
+const mutedGames = new Set();
 const iconRequests = new Set();
 let notice = '';
 let launcherMode = 'never-shown';
@@ -133,13 +134,64 @@ function applyThemeToOpenSurfaces() {
   }
 }
 
+function recordsForGame(gameId) {
+  const list = [];
+  const draft = drafts.get(gameId);
+  if (draft) list.push(draft);
+  for (const h of games.values()) {
+    if (h.record.game.id === gameId) list.push(h.record);
+  }
+  return list;
+}
+
+function applyMuteToWebContents(wc, muted) {
+  if (wc && !wc.isDestroyed()) wc.setAudioMuted(Boolean(muted));
+}
+
+function syncGameMute(gameId) {
+  const muted = mutedGames.has(gameId);
+  for (const r of recordsForGame(gameId)) {
+    applyMuteToWebContents(r.view.webContents, muted);
+    for (const popup of r.popups) {
+      if (live(popup)) applyMuteToWebContents(popup.webContents, muted);
+    }
+  }
+}
+
+function setGameMuted(gameId, muted) {
+  if (!gameId) return;
+  if (muted) mutedGames.add(gameId);
+  else mutedGames.delete(gameId);
+  syncGameMute(gameId);
+}
+
+function isRecordAudible(record) {
+  if (!record || record.crashed) return false;
+  const wc = record.view?.webContents;
+  if (wc && !wc.isDestroyed() && (record.audible || wc.isCurrentlyAudible())) return true;
+  for (const popup of record.popups) {
+    if (live(popup) && !popup.webContents.isDestroyed() && popup.webContents.isCurrentlyAudible()) return true;
+  }
+  return false;
+}
+
+function isGameAudible(gameId) {
+  return recordsForGame(gameId).some(isRecordAudible);
+}
+
 function snapshot(host) {
   const theme = currentTheme();
   if (host) {
+    const gameId = host.record.game.id;
     return {
       gameWindow: true,
+      gameId,
       name: host.record.game.name,
       fullscreen: host.win.isFullScreen(),
+      muted: mutedGames.has(gameId),
+      audible: isRecordAudible(host.record),
+      crashed: Boolean(host.record.crashed),
+      crashReason: host.record.crashReason || '',
       theme,
       notice: 'F11 切换全屏 · Ctrl+Shift+L 返回启动器 · Alt+F4 关闭此窗口'
     };
@@ -151,14 +203,35 @@ function snapshot(host) {
   if (!record && running) pageStatus = '已在独立窗口中运行';
   else if (!record && currentGame) pageStatus = '游戏窗口已关闭';
   return {
-    games: store.data.games.map(g => ({ ...g, exclusiveSession: effectiveSingleSession(g) })),
+    games: store.data.games.map(g => {
+      const gRunning = runningHostFor(g.id);
+      const gDraft = drafts.get(g.id);
+      return {
+        ...g,
+        exclusiveSession: effectiveSingleSession(g),
+        muted: mutedGames.has(g.id),
+        audible: isGameAudible(g.id),
+        crashed: Boolean(gDraft?.crashed || gRunning?.record?.crashed)
+      };
+    }),
     settings: store.data.settings,
     theme,
     selected,
     hasDraft: Boolean(record),
+    crashed: Boolean(record?.crashed),
+    crashReason: record?.crashReason || '',
+    muted: currentGame ? mutedGames.has(currentGame.id) : false,
+    audible: currentGame ? isGameAudible(currentGame.id) : false,
     pageStatus,
     pageOrigin: record ? originOf(record.view.webContents.getURL()) : '',
-    windows: [...games.values()].map(h => ({ id: h.id, gameId: h.record.game.id, name: h.record.game.name })),
+    windows: [...games.values()].map(h => ({
+      id: h.id,
+      gameId: h.record.game.id,
+      name: h.record.game.name,
+      muted: mutedGames.has(h.record.game.id),
+      audible: isRecordAudible(h.record),
+      crashed: Boolean(h.record.crashed)
+    })),
     canCreateShortcut: process.platform === 'win32',
     dataPath: root,
     notice,
@@ -176,7 +249,7 @@ function layout() {
     syncWindowControls(launcher, overlay);
     const { width: w, height: h } = launcher.contentView.getBounds();
     for (const r of drafts.values()) {
-      r.view.setVisible(r.game.id === selected && !overlay);
+      r.view.setVisible(!r.crashed && r.game.id === selected && !overlay);
       // Minimized (or otherwise zero-area) windows must not wipe the live page's bounds.
       if (w <= 0 || h <= 0) continue;
       r.view.setBounds({ x: RAIL_WIDTH, y: BAR_HEIGHT, width: Math.max(0, w - RAIL_WIDTH), height: Math.max(0, h - BAR_HEIGHT) });
@@ -188,7 +261,7 @@ function layout() {
     const { width: w, height } = h.win.contentView.getBounds();
     const top = h.win.isFullScreen() ? 0 : BAR_HEIGHT;
     if (w > 0 && height > 0) h.record.view.setBounds({ x: 0, y: top, width: w, height: Math.max(0, height - top) });
-    h.record.view.setVisible(true);
+    h.record.view.setVisible(!h.record.crashed);
   }
 }
 
@@ -442,7 +515,12 @@ function wireRemote(wc, record, popupWindow = null) {
     child.setMenu(null);
     record.popups.add(child);
     wireRemote(child.webContents, record, child);
-    child.on('closed', () => record.popups.delete(child));
+    child.on('closed', () => { record.popups.delete(child); publish(); });
+  });
+  applyMuteToWebContents(wc, mutedGames.has(record.game.id));
+  wc.on('audio-state-changed', (_e, audible) => {
+    if (!popupWindow) record.audible = audible;
+    publish();
   });
   wc.on('enter-html-full-screen', () => {
     // A request from the embedded official page transfers the exact live page first.
@@ -461,38 +539,59 @@ function wireRemote(wc, record, popupWindow = null) {
   });
 }
 
-function createGameRecord(game, { attach = true, load = true } = {}) {
-  const ses = createSession(game.id);
+function buildGameView(ses) {
   const view = new WebContentsView({ webPreferences: { ...secure, session: ses, backgroundThrottling: false } });
-  const record = {
-    id: randomUUID(), game: { ...game }, session: ses, view, popups: new Set(),
-    owner: attach ? launcher : null, status: '正在加载官方页面…', favicons: []
-  };
-  wireRemote(view.webContents, record);
   view.setBackgroundColor(currentTheme().chrome.contentViewBg);
-  view.webContents.on('page-favicon-updated', (_event, urls) => {
+  return view;
+}
+
+function wireViewLifecycle(record) {
+  const { view } = record;
+  const wc = view.webContents;
+  wireRemote(wc, record);
+  wc.on('page-favicon-updated', (_event, urls) => {
     record.favicons = Array.isArray(urls) ? urls.slice(0, 4) : [];
     updateIcon(record, record.favicons).catch(() => {});
   });
-  view.webContents.on('did-finish-load', () => {
+  wc.on('did-finish-load', () => {
+    record.crashed = false;
+    record.crashReason = '';
     record.status = '页面已加载';
     publish();
     // Existing entries gain icons as soon as their official page is opened.
     const timer = setTimeout(() => {
       const contents = view.webContents;
-      const latest = store.data.games.find(g => g.id === game.id);
+      const latest = store.data.games.find(g => g.id === record.game.id);
       if (contents && !contents.isDestroyed() && latest && !latest.icon && latest.iconSource !== 'custom') {
         updateIcon(record, [new URL('/favicon.ico', latest.url).href]).catch(() => {});
       }
     }, 1200);
     timer.unref();
   });
-  view.webContents.on('did-fail-load', (_e, code, _desc, _url, main) => {
+  wc.on('did-fail-load', (_e, code, _desc, _url, main) => {
     if (main && code !== -3) { record.status = `页面加载失败 (${code}) · 可重试`; publish(); }
   });
-  view.webContents.on('render-process-gone', () => { record.status = '网页进程已退出 · 可重试'; publish(); });
-  view.webContents.on('did-navigate', publish);
-  view.webContents.on('did-navigate-in-page', publish);
+  wc.on('render-process-gone', (_e, details) => {
+    record.crashed = true;
+    record.crashReason = details?.reason || 'crashed';
+    record.audible = false;
+    record.status = '网页进程已退出 · 可恢复';
+    layout();
+    publish();
+  });
+  wc.on('did-navigate', publish);
+  wc.on('did-navigate-in-page', publish);
+}
+
+function createGameRecord(game, { attach = true, load = true } = {}) {
+  const ses = createSession(game.id);
+  const view = buildGameView(ses);
+  const record = {
+    id: randomUUID(), game: { ...game }, session: ses, view, popups: new Set(),
+    owner: attach ? launcher : null, status: '正在加载官方页面…', favicons: [],
+    crashed: false, crashReason: '', audible: false
+  };
+  wireViewLifecycle(record);
   if (attach) {
     launcher.contentView.addChildView(view);
     drafts.set(game.id, record);
@@ -500,6 +599,39 @@ function createGameRecord(game, { attach = true, load = true } = {}) {
   }
   if (load) view.webContents.loadURL(game.url).catch(() => {});
   return record;
+}
+
+function recoverCrashedRecord(record) {
+  if (!record) return false;
+  for (const popup of [...record.popups]) {
+    record.popups.delete(popup);
+    if (live(popup)) popup.destroy();
+  }
+  const owner = record.owner;
+  const oldView = record.view;
+  if (live(owner)) {
+    try { owner.contentView.removeChildView(oldView); } catch {}
+  }
+  try {
+    if (oldView?.webContents && !oldView.webContents.isDestroyed()) oldView.webContents.close();
+  } catch {}
+  const latestGame = store.data.games.find(g => g.id === record.game.id) || record.game;
+  record.game = { ...latestGame };
+  const newView = buildGameView(record.session);
+  record.view = newView;
+  record.crashed = false;
+  record.crashReason = '';
+  record.audible = false;
+  record.status = '正在重新载入官方页面…';
+  wireViewLifecycle(record);
+  if (live(owner)) {
+    owner.contentView.addChildView(newView);
+  }
+  layout();
+  publish();
+  newView.webContents.loadURL(record.game.url).catch(() => {});
+  if (live(owner) && owner !== launcher) newView.webContents.focus();
+  return true;
 }
 
 function makeDraft(game) { return createGameRecord(game); }
@@ -911,6 +1043,8 @@ function registerIPC() {
       if (host) {
         if (command === 'fullscreen') host.win.setFullScreen(!host.win.isFullScreen());
         else if (command === 'closeSelf') host.win.close();
+        else if (command === 'toggleMute') setGameMuted(host.record.game.id, !mutedGames.has(host.record.game.id));
+        else if (command === 'recoverCrashed') recoverCrashedRecord(host.record);
         else throw new Error('游戏窗口不支持该操作');
       } else {
         switch (command) {
@@ -974,6 +1108,7 @@ function registerIPC() {
             if (!store.data.games.some(g => g.id === payload)) throw new Error('游戏不存在');
             const r = drafts.get(payload);
             if (r) { launcher.contentView.removeChildView(r.view); drafts.delete(payload); dispose(r); }
+            mutedGames.delete(payload);
             store.data.games = store.data.games.filter(g => g.id !== payload);
             store.save();
             if (selected === payload) {
@@ -1085,7 +1220,21 @@ function registerIPC() {
             }
             const r = drafts.get(selected);
             if (!r) throw new Error('请先载入官方网页');
+            if (r.crashed) throw new Error('当前网页进程已退出，请先点击恢复页面');
             launchRecord(r);
+            break;
+          }
+          case 'toggleMute': {
+            const targetId = typeof payload === 'string' && payload ? payload : selected;
+            if (!targetId || !store.data.games.some(g => g.id === targetId)) throw new Error('未找到游戏');
+            setGameMuted(targetId, !mutedGames.has(targetId));
+            break;
+          }
+          case 'recoverCrashed': {
+            const targetId = typeof payload === 'string' && payload ? payload : selected;
+            const r = drafts.get(targetId);
+            if (!r) throw new Error('当前没有可恢复的页面');
+            recoverCrashedRecord(r);
             break;
           }
           case 'retry': {
@@ -1095,6 +1244,10 @@ function registerIPC() {
             }
             const r = drafts.get(selected);
             if (!r) break;
+            if (r.crashed) {
+              recoverCrashedRecord(r);
+              break;
+            }
             const answer = await dialog.showMessageBox(launcher, {
               type: 'warning', buttons: ['取消', '重新载入'], defaultId: 0, cancelId: 0,
               message: '重新载入当前官网？',

@@ -17,12 +17,11 @@ AppSupportURL=https://github.com/lunatic1157/CloudGameHub/issues
 AppUpdatesURL=https://github.com/lunatic1157/CloudGameHub/releases
 DefaultDirName={autopf}\CloudGameHub
 DefaultGroupName=CloudGameHub
-; 0.3.0 shipped without these and Inno Setup's default DisableDirPage=auto
-; hid the destination page whenever an older AppId install record existed
-; (even a stale one). Always show the page and start from the per-user
-; default instead of silently inheriting the previous directory.
+; Always show the destination page on install/update so users can review or change
+; the path. Reuse the previous valid install directory when it still exists on
+; disk, and fall back via [Code] to the per-user default if it was deleted.
 DisableDirPage=no
-UsePreviousAppDir=no
+UsePreviousAppDir=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -57,3 +56,13 @@ Name: "{autoprograms}\CloudGameHub"; Filename: "{app}\CloudGameHub.exe"; Working
 
 [Run]
 Filename: "{app}\CloudGameHub.exe"; Description: "{cm:LaunchProgram,CloudGameHub}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure InitializeWizard();
+var
+  CurrentDir: string;
+begin
+  CurrentDir := Trim(WizardForm.DirEdit.Text);
+  if (CurrentDir = '') or (not DirExists(CurrentDir)) then
+    WizardForm.DirEdit.Text := ExpandConstant('{autopf}\CloudGameHub');
+end;

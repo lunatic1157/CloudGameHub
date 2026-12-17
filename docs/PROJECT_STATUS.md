@@ -2,9 +2,9 @@
 
 最后更新：2026-12-18
 
-- **源码基线**：已发布 `v0.3.2`（tag `14bd7a8`，收口 `ec8c930`）；`main` 当前最新为 `51e131f`（已验收 `0.3.3-prep`；`package.json` 仍 `0.3.2`）
-- **当前阶段**：`0.3.3 外观 已验收（2026-12-18，未升版打包）；下一步待用户决定直接发布 v0.3.3、补充小优化或设计 0.4.0`
-- **当前活动里程碑单**：无（[0.3.3.md](milestones/0.3.3.md) 已验收）
+- **源码基线**：`main` 准备提交并标记 `v0.3.3`（已验收 `0.3.3` + `0.3.3-polish` + `F-016/F-017/F-018`，D-048；`package.json` `0.3.3`）
+- **当前阶段**：`v0.3.3 验收提交与发布中（D-048）`
+- **当前活动里程碑单**：[0.3.3-polish.md](milestones/0.3.3-polish.md)（已验收；正提交、打标 `v0.3.3` 并等待 GitHub Release 构建）
 - **已发布**：[CloudGameHub v0.3.2](https://github.com/lunatic1157/CloudGameHub/releases/tag/v0.3.2)（Pre-release，2026-12-16；ZIP、setup、校验清单与审计已核对）；上一版 [CloudGameHub v0.3.1](https://github.com/lunatic1157/CloudGameHub/releases/tag/v0.3.1)（Pre-release，2026-12-16）
 - **设计输入**：用户反馈 F-009 / D-015（安装器目录页返修，随 0.3.1 发布）；F-010（快捷方式首次显示返修，随 0.3.1 发布）；2026-12-16 新记录 F-011–F-013（F-013 已验收并随 0.3.2 发布）、F-014（快捷方式启动最小化后再双击右侧白屏；已复现修复，随 0.3.2 发布）、F-015（本地客户端受众判断与简化入口建议，待评估）
 - **当前交接单**：无
@@ -30,6 +30,7 @@
 | 0.3.2 质量补丁（F-014 白屏为主 + 防息屏） | 已验收并发布（v0.3.2，2026-12-16） | [0.3.2.md](milestones/0.3.2.md)；[v0.3.2 release notes](releases/v0.3.2.md) |
 | 0.3.3-prep 探针排稳与代码整理 | 已验收（2026-12-18） | [0.3.3-prep.md](milestones/0.3.3-prep.md) |
 | 0.3.3 外观（token、深浅色、强调色） | 已验收（2026-12-18） | [0.3.3.md](milestones/0.3.3.md) |
+| 0.3.3-polish 静音开关、设置紧凑与崩溃恢复 | 已验收（2026-12-18，随 v0.3.3 发布） | [0.3.3-polish.md](milestones/0.3.3-polish.md) |
 | 0.4.0 本地云游并轨（本地客户端入口） | 未开始 | — |
 | 之后的质量与候选池 | 候选，不是承诺（见产品方案 §7） | — |
 
@@ -38,7 +39,7 @@
 - 2026-12-15：用户授权完成 0.3.0 发布收口；随后按 D-015 返修安装器，按 D-016 施工、D-017 授权自验完成 F-010。相关改动与记录已纳入 `v0.3.1`。
 - 2026-12-16：用户确认误把 0.3.0 安装版放进仓库根目录并授权“清理工作区……做补丁发布”（D-018）：删除 75 个仅安装产生的未跟踪文件后恢复 4 个被覆盖的已跟踪文件；工作区干净。旧 E 盘安装目录位于回收站未动（见下方环境备注）。
 - 2026-12-16：发布 `v0.3.1` 补丁（发布提交 `049fc8a`，annotated tag `v0.3.1`，Pre-release）。`package.json`/锁文件升 0.3.1；补发布说明、CHANGELOG、README、使用/构建/兼容文档与产品方案编号（外观顺延 `0.3.2`）。全量测试、打包、实际安装验证与远端资产哈希核对通过；`main`、标签已推 `origin` 与 `backup-h`。
-- **下一步授权边界**：2026-12-18 用户“我觉得可以”（D-038）验收通过 `0.3.3 外观`，已提交 `main` 并同步 `backup-h`（未升版、未打包、未推 `origin`）。下一轮是否发布 `v0.3.3`、补充低侵入小优化或开启 `0.4.0` 设计，均待用户明确指示。
+- **下一步授权边界**：按 D-048 提交 `v0.3.3`、打标签、同步 `backup-h` 与 `origin` 并核对 GitHub Actions 发布 Pre-release；完成后再停止并等待下一阶段指示（`0.4.0` 仍未开始）。
 - 2026-12-16：用户要求为 F-013 任务栏图标问题制定修复计划，落盘 [f-013-taskbar-icon-fix.md](milestones/f-013-taskbar-icon-fix.md)；随后用户“修和测吧，解决这个问题”批准施工（D-022）。初版 `setAppDetails` 路线经隔离打包副本探针否决，改用主 AUMID `org.cloudgamehub.desktop.v2` + 每游戏快捷方式独立 `…v2.game.<uuid>`；同步 `installer/CloudGameHub.iss` 与两处测试断言。真实打包副本复验：旧 v1 快捷方式在时任务栏 Appid 为 v2、云朵图标；真实 UI 新建并启动乙的新快捷方式仍云朵。`npm test` 14/14、`test:routing`、`test:features` 及 integration/keyboard/persistence/ui/chrome/trust 全 PASS。状态改“待验收”，未升版、未打包/发布，等待用户验收。
 - 2026-12-16：用户验收 F-013（“f13可以通过”），并确定下一质量补丁版本为 0.3.2、主项 F-014；让我从已记录项挑选可顺便做的小优化（D-023、D-024）。原 0.3.2 外观顺延为 0.3.3。本轮只记录与设计，不写业务代码。
 - 2026-12-16：F-014 在隔离副本复现：最小化时 `contentView.getBounds()` 为 0×0，热启动定位先 `select()→layout()` 把视图写成 0×0，恢复后没有 `restore` 重排（Electron 45 恢复时不发 `resize`）；宿主机最小化被 layout 遍历时同样发生。落盘 [0.3.2 设计单](milestones/0.3.2.md)：两处加 `restore` 监听、`layout()` 对 0 面积窗口跳过 setBounds，不 reload；顺手优化只建议防息屏（`prevent-display-sleep`），其它已记录候选不纳入（D-025）。状态“待批准开工”，业务源码未动。
@@ -78,3 +79,8 @@
 - 2026-12-18：用户“通过，然后启动下一阶段”（D-034）验收 `0.3.3-prep` 并指示启动 `0.3.3 外观` 设计。
 - 2026-12-18：`0.3.3 外观` 施工完成并交付待验收（D-037）：新增 `src/theme.js` 单一主题解析、接入 `Store`/`preload`/`main` 多窗口与 `style.css` 双层语义变量及设置外观区；`npm test` 18/18、`test:chrome` 49 项、`test:ui` 23 项及全部既有探针全 PASS。状态改“待验收”，未升版、未打包。
 - 2026-12-18：用户“我觉得可以”（D-038）验收通过 `0.3.3 外观`；已提交 `main` 并推至 `backup-h`，未升版/打包/发版。
+- 2026-12-18：完成 `0.3.3-polish`（静音开关与状态徽标、设置一屏紧凑布局、`render-process-gone` 本地崩溃恢复）施工与全量验证（`npm test` 18/18、`features` 50 项、`ui` 25 项及全部既有探针 PASS，状态改“待验收”，D-041）；未升版、未打包、未提交。
+- 2026-12-18：按用户“做到发布之前，让我可以用安装包亲自安了试一下”（D-042）完成 `0.3.3` 发布前准备：版本号升 `0.3.3`，更新 `CHANGELOG.md`、[v0.3.3 发布说明](releases/v0.3.3.md) 与使用/构建/兼容文档；复跑 `npm test` 18/18、`test:ui` 25 项、`audit:public` 与 `git diff --check`；打包产出 `dist/CloudGameHub-0.3.3-win-x64.zip`、`dist/CloudGameHub-0.3.3-setup.exe` 与校验文件并核对内部 `app.asar` 与 `ProductVersion`。未执行安装器、未提交打标、未推 `origin`。
+- 2026-12-18：用户试装后反馈 F-016（侧栏选中图标左竖线）与 F-017（悬停强调色圆点变白/变黑）并“确认”修改（D-043、D-044）：已移除 `src/ui/style.css` 的 `.game-item.active::before`、将全局规则限定为 `button:not(.swatch):hover/active`，并在 `tests/ui-probe.js` 新增 3 项断言（28 项 PASS，`output/ui-1797530825408`）；同步复跑 `npm test` 18/18、`test:chrome` 49 项（`output/chrome-1797530843568`）与 `audit:public`，重新生成候选 ZIP 与安装包并核对 `app.asar` 及哈希一致。未执行安装、未打标或发布。
+- 2026-12-18：按用户确认（D-046）修复 F-018：更新 `installer/CloudGameHub.iss` 为 `UsePreviousAppDir=yes` + `DisableDirPage=no` + `[Code] InitializeWizard` 目录存在性兜底，同步 `docs/BUILD.md`、`docs/USER_GUIDE.md`、`docs/releases/v0.3.3.md`、`CHANGELOG.md`；重打 `dist/CloudGameHub-0.3.3-win-x64.zip` 与 `dist/CloudGameHub-0.3.3-setup.exe` 并核对校验文件，通过 UI Automation 实测新向导 `Select Destination Location` 自动预填上次在册有效目录（未点安装）。未打标或发布。
+- 2026-12-18：按用户反馈修复主按钮悬停变白回归（D-047）：`src/ui/style.css` 改用 `button:where(:not(.swatch)):hover/active`；`tests/ui-probe.js` 扩至 29 项（含 `#launch` 悬停对比 `--accent-hover`，`output/ui-1797532297942`）；`npm test` 18/18、`test:chrome` 49 项（`output/chrome-1797532355090`）、`audit:public` 与重打 ZIP/安装包哈希及 `app.asar` 校验均通过。未打标或发布。

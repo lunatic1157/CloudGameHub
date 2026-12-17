@@ -58,6 +58,23 @@ async function run(api){
   await launcher.webContents.executeJavaScript("document.getElementById('settings').click()");await pause(200);
   const dataSettings=await launcher.webContents.executeJavaScript(`(()=>{const root=document.getElementById('data-root');return {version:document.getElementById('version').textContent,root:root?root.textContent:'',section:!!document.getElementById('data-section'),open:!!document.getElementById('open-data-dir'),clear:!!document.getElementById('clear-login-data'),reset:!!document.getElementById('reset-all-data'),notice:!!document.getElementById('view-notice'),details:!!document.querySelector('#preferences details')}})()`);
   check('settings show version and the safety/data section',dataSettings.version===`CloudGameHub ${require('../package.json').version}`&&dataSettings.section&&dataSettings.root===api.root&&dataSettings.open&&dataSettings.clear&&dataSettings.reset&&dataSettings.notice&&!dataSettings.details);
+  const prefMetrics=await launcher.webContents.executeJavaScript(`(() => {
+    const el = document.getElementById('preferences');
+    return { open: el.open, clientHeight: el.clientHeight, scrollHeight: el.scrollHeight };
+  })()`);
+  metrics.preferences=prefMetrics;
+  check('preferences dialog fits in one screen without vertical scroll at 1280x850',prefMetrics.open&&prefMetrics.clientHeight>0&&prefMetrics.scrollHeight<=prefMetrics.clientHeight);
+  const activeRailBefore=await launcher.webContents.executeJavaScript("getComputedStyle(document.querySelector('.game-item.active'), '::before').content");
+  check('active rail item does not render a left vertical bar pseudo-element',activeRailBefore==='none');
+  const lightSwatchInfo=await launcher.webContents.executeJavaScript(`(() => {
+    const el = document.querySelector('button.swatch[data-accent="ink"]');
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), bg: getComputedStyle(el).backgroundColor };
+  })()`);
+  launcher.webContents.sendInputEvent({type:'mouseMove',x:lightSwatchInfo.x,y:lightSwatchInfo.y});
+  await pause(120);
+  const lightSwatchHoveredBg=await launcher.webContents.executeJavaScript("getComputedStyle(document.querySelector('button.swatch[data-accent=\"ink\"]')).backgroundColor");
+  check('hovering preset accent swatch preserves its fill color in light theme',lightSwatchHoveredBg===lightSwatchInfo.bg);
   await capture(launcher,path.join(root,'05-settings.png'));
   const draftBeforeTheme=api.drafts.get(store.data.games[0].id);
   const wcBeforeTheme=draftBeforeTheme.view.webContents.id;
@@ -74,6 +91,15 @@ async function run(api){
     await launcher.webContents.executeJavaScript("document.documentElement.dataset.theme==='dark'") &&
     api.drafts.get(store.data.games[0].id).view.webContents.id===wcBeforeTheme &&
     store.data.settings.theme.mode==='dark' && store.data.settings.theme.accent==='pink');
+  const darkSwatchInfo=await launcher.webContents.executeJavaScript(`(() => {
+    const el = document.querySelector('button.swatch[data-accent="ink"]');
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), bg: getComputedStyle(el).backgroundColor };
+  })()`);
+  launcher.webContents.sendInputEvent({type:'mouseMove',x:darkSwatchInfo.x,y:darkSwatchInfo.y});
+  await pause(120);
+  const darkSwatchHoveredBg=await launcher.webContents.executeJavaScript("getComputedStyle(document.querySelector('button.swatch[data-accent=\"ink\"]')).backgroundColor");
+  check('hovering preset accent swatch preserves its fill color in dark theme',darkSwatchHoveredBg===darkSwatchInfo.bg);
   await capture(launcher,path.join(root,'06-dark-settings.png'));
   await launcher.webContents.executeJavaScript("document.querySelector('input[name=\"theme-mode\"][value=\"system\"]').click()");
   await pause(150);
@@ -91,6 +117,49 @@ async function run(api){
   await launcher.webContents.executeJavaScript("window.hub.command('settings', { theme: { mode: 'light', accent: 'ink' } })");
   await pause(150);
   await launcher.webContents.executeJavaScript("document.querySelector('[data-close=preferences]').click()");await pause(200);
+  const launchHoverInfo=await launcher.webContents.executeJavaScript(`(() => {
+    const el = document.getElementById('launch');
+    const r = el.getBoundingClientRect();
+    const hexToRgb = h => {
+      const n = h.trim().replace('#', '');
+      return 'rgb(' + parseInt(n.slice(0,2),16) + ', ' + parseInt(n.slice(2,4),16) + ', ' + parseInt(n.slice(4,6),16) + ')';
+    };
+    const rootStyle = getComputedStyle(document.documentElement);
+    return {
+      x: Math.round(r.left + r.width / 2),
+      y: Math.round(r.top + r.height / 2),
+      baseBg: getComputedStyle(el).backgroundColor,
+      expectedHoverBg: hexToRgb(rootStyle.getPropertyValue('--accent-hover')),
+      surfaceHoverBg: hexToRgb(rootStyle.getPropertyValue('--bg-surface-hover'))
+    };
+  })()`);
+  launcher.webContents.sendInputEvent({type:'mouseMove',x:launchHoverInfo.x,y:launchHoverInfo.y});
+  await pause(120);
+  const launchHovered=await launcher.webContents.executeJavaScript(`(() => {
+    const el = document.getElementById('launch');
+    return { bg: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color };
+  })()`);
+  check('hovering primary button uses accent hover instead of surface hover',
+    launchHovered.bg === launchHoverInfo.expectedHoverBg &&
+    launchHovered.bg !== launchHoverInfo.surfaceHoverBg &&
+    launchHovered.color === 'rgb(250, 250, 248)');
+  const muteUi=await launcher.webContents.executeJavaScript(`(async () => {
+    const btn = document.getElementById('mute');
+    const before = { hidden: btn.hidden, pressed: btn.getAttribute('aria-pressed') };
+    btn.click();
+    await new Promise(r => setTimeout(r, 150));
+    const after = {
+      pressed: btn.getAttribute('aria-pressed'),
+      isMutedClass: btn.classList.contains('is-muted'),
+      badgeState: document.querySelector('.game-item.active .rail-badge')?.dataset?.state || ''
+    };
+    btn.click();
+    await new Promise(r => setTimeout(r, 150));
+    return { before, after, restoredPressed: btn.getAttribute('aria-pressed') };
+  })()`);
+  check('launcher mute button toggles active state and rail badge',
+    !muteUi.before.hidden && muteUi.before.pressed==='false' && muteUi.after.pressed==='true' &&
+    muteUi.after.isMutedClass && muteUi.after.badgeState==='muted' && muteUi.restoredPressed==='false');
   launcher.minimize();await pause(150);check('native minimize remains available',launcher.isMinimized());launcher.restore();await pause(150);check('native restore retains launcher',launcher.isVisible()&&!launcher.isMinimized());
   const restoredArea=launcher.contentView.getBounds();const restoredDraft=api.drafts.get(api.snapshot().selected);
   check('native restore keeps the live draft sized to the client area',!!restoredDraft&&restoredDraft.view.getVisible()&&

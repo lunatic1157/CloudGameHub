@@ -6,6 +6,28 @@
 
 处置状态用“已纳入 0.x.y / 不做 / 暂缓 / 待评估”。已纳入不等于已实现或已经开工；最新取舍见 [PRODUCT_PLAN_v01.md](PRODUCT_PLAN_v01.md) 与 [DECISIONS.md](DECISIONS.md)。
 
+## 2026-12-18 · 0.3.3 候选安装包试装反馈（用户本人试用）
+
+来源：用户安装试用本地候选 `dist/CloudGameHub-0.3.3-setup.exe` 后提出的两处界面观感与交互问题（附截图，未入库）。
+
+### F-016 侧栏选中图标左侧竖线视觉多余
+
+- 原话：侧边栏图标这里，选中的图标我不希望有这个竖线，这个线是什么时候加上的？
+- 定位：源于 `0.3.3 外观` 为侧栏选中态添加的 `.game-item.active::before`（`src/ui/style.css`，在 `46×46` 按钮内 `left: 2px` 画 `3×20px` 竖条），原用于中性主题下区分选中态。但图标尺寸 `32×32` 居中时竖线贴近图标且突兀，已有 `.game-item.active` 的背景微染与边框区分即可。
+- 处置：**已验收并随 v0.3.3 发布（2026-12-18）**。按 D-044 从 `src/ui/style.css` 删除 `.game-item.active::before`，在 `tests/ui-probe.js` 补无竖线断言并通过；用户试装复验通过。
+
+### F-017 设置“强调色”预设圆点在鼠标悬停时变浅/变黑
+
+- 原话：颜色这里，鼠标移动到相应颜色上，那个地方会变白或是变黑，具体根据当前是浅色还是深色主题。
+- 定位：`src/ui/style.css` 中全局 `button:hover` / `button:active`（优先级 `(0, 1, 1)`）设置了 `background: var(--bg-surface-hover)` / `var(--bg-surface-active)`，压过了预设颜色 `<button class="swatch swatch-*">`（优先级 `(0, 1, 0)`）的填充色，导致悬停时圆点背景被主题表面悬停色盖掉（浅色下变浅白灰、深色下变深灰黑）。第 6 个自定义色槽因使用 `<label>` 标签未受影响。
+- 处置：**已验收并随 v0.3.3 发布（2026-12-18）**。按 D-044 与 D-047 在 `src/ui/style.css` 使用零权重 `button:where(:not(.swatch)):hover/active`（兼顾预设色板悬停保色与主按钮强调色反馈），并在 `tests/ui-probe.js` 补浅/深色色板及 `#launch` 主按钮真鼠标悬停断言通过；用户试装复验通过。
+
+### F-018 安装包更新未记住上次已选的自定义目录，且需每次重选磁盘根目录
+
+- 原话：对了，为什么现在更新的体验还是很差，它为什么没有做到打开后显示的目录是之前的目录，并且我还得选根目录
+- 定位：源于 `0.3.0-installer-fix` 为解决 F-009（已失效旧目录被静默跳过）在 `installer/CloudGameHub.iss` 硬编码了 `DisableDirPage=no` 且 `UsePreviousAppDir=no`（第 24–25 行）。`UsePreviousAppDir=no` 导致每次覆盖更新都无视 HKCU 卸载项里已记录的有效安装目录，强行重置回 `%LOCALAPPDATA%\Programs\CloudGameHub`；用户装在其他盘根目录（如 E 盘的 CloudGameHub 目录）时，每次更新都必须重新浏览回对应盘根目录或目录。
+- 处置：**已验收并随 v0.3.3 发布（2026-12-18）**。按 D-046 在 `installer/CloudGameHub.iss` 改为 `UsePreviousAppDir=yes` + `DisableDirPage=no`，并新增 `[Code] InitializeWizard` 兜底检查（若上次记录目录在磁盘仍存在则直接预填上次目录；仅空或不存在时回落 `%LOCALAPPDATA%\Programs\CloudGameHub`，保留 F-009 修复效果）；同步更新 `docs/BUILD.md`、`docs/USER_GUIDE.md`、`docs/releases/v0.3.3.md` 并经 UIA 与用户试装验收通过。
+
 ## 2026-12-16 · 白屏问题与对本地客户端支持的后续看法（视频观众后续反馈）
 
 来源：用户转述的 B 站视频观众后续留言。用户要求先记下这些反馈：之后有一些打算要做和修，有些问题会另开对话处理。本轮只记录，不是开工令。
