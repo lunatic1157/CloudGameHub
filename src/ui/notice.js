@@ -4,6 +4,10 @@ const $notice = id => document.getElementById(id);
 const review = new URLSearchParams(location.search).get('mode') === 'review';
 let noticeBusy = false;
 
+const applyTheme = theme => window.hub?.applyTheme?.(theme);
+if (window.hub?.initialTheme) applyTheme(window.hub.initialTheme);
+window.hub?.onState?.(data => { if (data?.theme) applyTheme(data.theme); });
+
 function noticeError(message) {
   $notice('notice-error').textContent = message || '';
 }
@@ -46,3 +50,4 @@ $notice('notice-decline').onclick = () => { sendNotice('decline'); };
 $notice('notice-close').onclick = () => { sendNotice('close'); };
 
 if (!review) $notice('notice-accept').focus();
+window.hub?.command?.('state').then(res => { if (res?.ok && res.data?.theme) applyTheme(res.data.theme); }).catch(() => {});

@@ -59,6 +59,37 @@ async function run(api){
   const dataSettings=await launcher.webContents.executeJavaScript(`(()=>{const root=document.getElementById('data-root');return {version:document.getElementById('version').textContent,root:root?root.textContent:'',section:!!document.getElementById('data-section'),open:!!document.getElementById('open-data-dir'),clear:!!document.getElementById('clear-login-data'),reset:!!document.getElementById('reset-all-data'),notice:!!document.getElementById('view-notice'),details:!!document.querySelector('#preferences details')}})()`);
   check('settings show version and the safety/data section',dataSettings.version===`CloudGameHub ${require('../package.json').version}`&&dataSettings.section&&dataSettings.root===api.root&&dataSettings.open&&dataSettings.clear&&dataSettings.reset&&dataSettings.notice&&!dataSettings.details);
   await capture(launcher,path.join(root,'05-settings.png'));
+  const draftBeforeTheme=api.drafts.get(store.data.games[0].id);
+  const wcBeforeTheme=draftBeforeTheme.view.webContents.id;
+  const themeControls=await launcher.webContents.executeJavaScript(`(() => ({
+    section: !!document.getElementById('theme-section'),
+    modes: [...document.querySelectorAll('input[name="theme-mode"]')].map(el => el.value),
+    swatches: [...document.querySelectorAll('.swatch[data-accent]')].map(el => el.dataset.accent),
+    custom: !!document.getElementById('theme-custom')
+  }))()`);
+  check('settings expose theme mode and accent controls',themeControls.section&&themeControls.modes.length===3&&themeControls.swatches.length===6&&themeControls.custom);
+  await launcher.webContents.executeJavaScript("document.querySelector('input[name=\"theme-mode\"][value=\"dark\"]').click(); document.querySelector('button.swatch[data-accent=\"pink\"]').click();");
+  await pause(250);
+  check('theme change updates DOM without reloading any official page',
+    await launcher.webContents.executeJavaScript("document.documentElement.dataset.theme==='dark'") &&
+    api.drafts.get(store.data.games[0].id).view.webContents.id===wcBeforeTheme &&
+    store.data.settings.theme.mode==='dark' && store.data.settings.theme.accent==='pink');
+  await capture(launcher,path.join(root,'06-dark-settings.png'));
+  await launcher.webContents.executeJavaScript("document.querySelector('input[name=\"theme-mode\"][value=\"system\"]').click()");
+  await pause(150);
+  api.setProbeSystemDark(true);
+  await pause(150);
+  check('system mode follows dark system updates without reloading pages',
+    await launcher.webContents.executeJavaScript("document.documentElement.dataset.theme==='dark'") &&
+    api.drafts.get(store.data.games[0].id).view.webContents.id===wcBeforeTheme);
+  api.setProbeSystemDark(false);
+  await pause(150);
+  check('system mode follows light system updates without reloading pages',
+    await launcher.webContents.executeJavaScript("document.documentElement.dataset.theme==='light'") &&
+    api.drafts.get(store.data.games[0].id).view.webContents.id===wcBeforeTheme);
+  api.setProbeSystemDark(null);
+  await launcher.webContents.executeJavaScript("window.hub.command('settings', { theme: { mode: 'light', accent: 'ink' } })");
+  await pause(150);
   await launcher.webContents.executeJavaScript("document.querySelector('[data-close=preferences]').click()");await pause(200);
   launcher.minimize();await pause(150);check('native minimize remains available',launcher.isMinimized());launcher.restore();await pause(150);check('native restore retains launcher',launcher.isVisible()&&!launcher.isMinimized());
   const restoredArea=launcher.contentView.getBounds();const restoredDraft=api.drafts.get(api.snapshot().selected);

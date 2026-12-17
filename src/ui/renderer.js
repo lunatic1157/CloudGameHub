@@ -10,6 +10,16 @@ let feedbackActionHandler = null;
 let press = null, drag = null, suppressClick = false, pendingState = null, refocusGameId = null;
 let pendingShortcut = null, shortcutBusy = false;
 let dataConfirmAction = null, dataConfirmStage = 0, dataConfirmBusy = false;
+let customColorTimer = 0;
+
+function applyTheme(theme) {
+  if (!theme || typeof theme !== 'object') return;
+  window.hub?.applyTheme?.(theme);
+  const custom = theme.settings?.custom;
+  if (typeof custom === 'string') document.documentElement.style.setProperty('--custom-preview', custom);
+}
+
+if (window.hub?.initialTheme) applyTheme(window.hub.initialTheme);
 
 async function command(name, payload, options = {}) {
   const result = await window.hub.command(name, payload);
@@ -342,6 +352,7 @@ async function openShortcutDialog(gameId, target) {
 function render(s) {
   if (drag) { pendingState = s; return; }
   state = s;
+  if (s.theme) applyTheme(s.theme);
   document.body.classList.toggle('is-game', !!s.gameWindow);
   document.body.classList.toggle('is-fullscreen', !!(s.gameWindow && s.fullscreen));
   for (const e of document.querySelectorAll('.launcher-only')) e.hidden = !!s.gameWindow;
@@ -410,6 +421,21 @@ function render(s) {
 
   $('full').checked = s.settings.fullscreen;
   $('windowed').checked = !s.settings.fullscreen;
+  const themeSettings = s.theme?.settings || s.settings.theme;
+  if (themeSettings) {
+    for (const radio of document.querySelectorAll('input[name="theme-mode"]')) {
+      radio.checked = radio.value === themeSettings.mode;
+    }
+    for (const swatch of document.querySelectorAll('.swatch[data-accent]')) {
+      const selectedAccent = swatch.dataset.accent === themeSettings.accent;
+      swatch.classList.toggle('active', selectedAccent);
+      if (swatch.tagName === 'BUTTON') swatch.setAttribute('aria-pressed', String(selectedAccent));
+    }
+    const picker = $('theme-custom');
+    if (picker && document.activeElement !== picker && typeof themeSettings.custom === 'string') {
+      picker.value = themeSettings.custom;
+    }
+  }
   $('shortcut-section').hidden = !s.canCreateShortcut;
   $('data-root').textContent = s.dataPath || '';
   $('data-root').title = s.dataPath || '';
@@ -653,6 +679,30 @@ $('confirm-delete').onclick = async () => { await command('removeGame', editing)
 for (const id of ['full', 'windowed']) {
   $(id).onchange = () => command('settings', { fullscreen: $('full').checked }).catch(() => {});
 }
+
+for (const radio of document.querySelectorAll('input[name="theme-mode"]')) {
+  radio.onchange = () => {
+    if (radio.checked) command('settings', { theme: { mode: radio.value } }).catch(() => {});
+  };
+}
+
+for (const swatch of document.querySelectorAll('button.swatch[data-accent]')) {
+  swatch.onclick = () => command('settings', { theme: { accent: swatch.dataset.accent } }).catch(() => {});
+}
+
+$('theme-custom').oninput = e => {
+  const color = e.target.value;
+  document.documentElement.style.setProperty('--custom-preview', color);
+  clearTimeout(customColorTimer);
+  customColorTimer = setTimeout(() => {
+    command('settings', { theme: { accent: 'custom', custom: color } }).catch(() => {});
+  }, 80);
+};
+
+$('theme-custom').onchange = e => {
+  clearTimeout(customColorTimer);
+  command('settings', { theme: { accent: 'custom', custom: e.target.value } }).catch(() => {});
+};
 
 async function handleCreateShortcut(target) {
   try {

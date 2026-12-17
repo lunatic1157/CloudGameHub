@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, powerSaveBlocker, net } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, powerSaveBlocker, net, nativeTheme } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -9,6 +9,7 @@ const { Store, effectiveSingleSession, compareVersions } = require('./model');
 const { fetchIcon, readLocalIcon } = require('./icons');
 const { normalizeGameId, parseLaunchArgs } = require('./launch-routing');
 const { NOTICE_VERSION, noticeNeeded } = require('./notice');
+const { resolveTheme, normalizeThemeSettings } = require('./theme');
 const { createUpdater, safeReleasesUrl } = require('./updater');
 const { createShortcutManager } = require('./shortcuts');
 
@@ -32,6 +33,7 @@ const uiFile = path.join(__dirname, 'ui', 'index.html');
 const noticeFile = path.join(__dirname, 'ui', 'notice.html');
 const preload = path.join(__dirname, 'preload.js');
 const BAR_HEIGHT = 40, RAIL_WIDTH = 64;
+const chromeIcon = path.join(__dirname, 'ui', 'assets', 'cloud.ico');
 const { checkUpdate } = createUpdater({ app, net, compareVersions, probe });
 const { createShortcut } = createShortcutManager({
   app,
@@ -43,12 +45,6 @@ const { createShortcut } = createShortcutManager({
   probe,
   appUserModelId: APP_USER_MODEL_ID
 });
-const chrome = {
-  titleBarStyle: 'hidden',
-  titleBarOverlay: { color: '#f7f7f5', symbolColor: '#242424', height: BAR_HEIGHT - 1 },
-  icon: path.join(__dirname, 'ui', 'assets', 'cloud.ico'),
-  backgroundColor: '#f7f7f5'
-};
 const secure = {
   nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, devTools: false,
   disableHtmlFullscreenWindowResize: true
@@ -66,7 +62,27 @@ let noticeWindow = null;
 let noticeWindowMode = '';
 let noticeGate = null;
 let dataOperationBusy = false;
+let probeSystemDark = null;
 const pendingRoutes = [];
+
+function currentTheme() {
+  const systemDark = probe && probeSystemDark !== null ? probeSystemDark : nativeTheme.shouldUseDarkColors;
+  return resolveTheme(store?.data?.settings, { systemDark });
+}
+
+function themeArg(theme) {
+  const payload = { resolvedMode: theme.resolvedMode, isDark: theme.isDark, settings: theme.settings, tokens: theme.tokens };
+  return '--cgh-theme=' + Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+}
+
+function windowChromeOptions(theme) {
+  return {
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: theme.chrome.overlayColor, symbolColor: theme.chrome.symbolColor, height: BAR_HEIGHT - 1 },
+    icon: chromeIcon,
+    backgroundColor: theme.chrome.backgroundColor
+  };
+}
 
 function say(message) { notice = message; publish(); }
 function allowedNavigation(value) {
@@ -86,24 +102,45 @@ function focusHost(host) {
   host.win.focus();
 }
 
-function syncWindowControls(win, modal = false) {
+function syncWindowControls(win, modal = false, theme = currentTheme()) {
   if (!live(win)) return;
   // Windows' restored non-client frame starts one DIP above the HTML client.
   // Match the 40-DIP HTML bar; maximized windows have no such inset.
   win.setTitleBarOverlay({
     height: BAR_HEIGHT - (win.isMaximized() ? 0 : 1),
-    // Same composite as dialog::backdrop: rgb(22 22 22 / 20%) over #f7f7f5.
-    color: modal ? '#cacac8' : '#f7f7f5',
-    symbolColor: '#242424'
+    color: modal ? theme.chrome.overlayModalColor : theme.chrome.overlayColor,
+    symbolColor: theme.chrome.symbolColor
   });
 }
 
+function applyThemeToOpenSurfaces() {
+  const theme = currentTheme();
+  if (live(launcher)) {
+    launcher.setBackgroundColor(theme.chrome.backgroundColor);
+    syncWindowControls(launcher, overlay, theme);
+  }
+  for (const r of drafts.values()) r.view.setBackgroundColor(theme.chrome.contentViewBg);
+  for (const h of games.values()) {
+    if (live(h.win)) {
+      h.win.setBackgroundColor(theme.chrome.backgroundColor);
+      syncWindowControls(h.win, false, theme);
+    }
+    h.record.view.setBackgroundColor(theme.chrome.contentViewBg);
+  }
+  if (live(noticeWindow)) {
+    noticeWindow.setBackgroundColor(theme.chrome.backgroundColor);
+    noticeWindow.webContents.send('hub:state', { theme });
+  }
+}
+
 function snapshot(host) {
+  const theme = currentTheme();
   if (host) {
     return {
       gameWindow: true,
       name: host.record.game.name,
       fullscreen: host.win.isFullScreen(),
+      theme,
       notice: 'F11 切换全屏 · Ctrl+Shift+L 返回启动器 · Alt+F4 关闭此窗口'
     };
   }
@@ -116,6 +153,7 @@ function snapshot(host) {
   return {
     games: store.data.games.map(g => ({ ...g, exclusiveSession: effectiveSingleSession(g) })),
     settings: store.data.settings,
+    theme,
     selected,
     hasDraft: Boolean(record),
     pageStatus,
@@ -250,11 +288,12 @@ function setupNoticeProbeControl(win) {
 }
 
 function openNoticeWindow(mode) {
+  const theme = currentTheme();
   const win = new BrowserWindow({
     width: 760, height: 680, minWidth: 560, minHeight: 420, show: false,
     title: 'CloudGameHub 使用前说明', autoHideMenuBar: true,
-    icon: chrome.icon, backgroundColor: '#f7f7f5',
-    webPreferences: { ...secure, preload }
+    icon: chromeIcon, backgroundColor: theme.chrome.backgroundColor,
+    webPreferences: { ...secure, preload, additionalArguments: [themeArg(theme)] }
   });
   win.setMenu(null);
   noticeWindow = win;
@@ -430,7 +469,7 @@ function createGameRecord(game, { attach = true, load = true } = {}) {
     owner: attach ? launcher : null, status: '正在加载官方页面…', favicons: []
   };
   wireRemote(view.webContents, record);
-  view.setBackgroundColor('#fafaf9');
+  view.setBackgroundColor(currentTheme().chrome.contentViewBg);
   view.webContents.on('page-favicon-updated', (_event, urls) => {
     record.favicons = Array.isArray(urls) ? urls.slice(0, 4) : [];
     updateIcon(record, record.favicons).catch(() => {});
@@ -488,10 +527,11 @@ function openHostWindow(record, { forceFullscreen = false, replaceDraft = true, 
   const latestGame = store.data.games.find(g => g.id === record.game.id) || record.game;
   record.game = { ...latestGame };
   const id = randomUUID();
+  const theme = currentTheme();
   const win = new BrowserWindow({
-    ...chrome, width: 1280, height: 800, minWidth: 640, minHeight: 400, show: false,
+    ...windowChromeOptions(theme), width: 1280, height: 800, minWidth: 640, minHeight: 400, show: false,
     title: `${record.game.name} · CloudGameHub`, autoHideMenuBar: true,
-    webPreferences: { ...secure, preload }
+    webPreferences: { ...secure, preload, additionalArguments: [themeArg(theme)] }
   });
   const host = { id, win, record, reloadOnClose: false };
   win.setMenu(null);
@@ -861,6 +901,7 @@ function registerIPC() {
         throw new Error('拒绝非本地界面调用');
       }
       if (isNotice) {
+        if (command === 'state') return { ok: true, data: { theme: currentTheme() } };
         if (command === 'noticeDecision') return { ok: true, data: handleNoticeDecision(payload) };
         throw new Error('说明窗口不支持该操作');
       }
@@ -1010,7 +1051,19 @@ function registerIPC() {
             }
             break;
           }
-          case 'settings': store.data.settings.fullscreen = payload?.fullscreen === true; store.save(); break;
+          case 'settings': {
+            if (!payload || typeof payload !== 'object' || 'fullscreen' in payload) {
+              store.data.settings.fullscreen = payload?.fullscreen === true;
+            }
+            if (payload && Object.prototype.hasOwnProperty.call(payload, 'theme')) {
+              const incoming = payload.theme && typeof payload.theme === 'object' ? payload.theme : {};
+              store.data.settings.theme = normalizeThemeSettings({ ...store.data.settings.theme, ...incoming });
+              nativeTheme.themeSource = store.data.settings.theme.mode;
+              applyThemeToOpenSurfaces();
+            }
+            store.save();
+            break;
+          }
           case 'launch': {
             const game = store.data.games.find(g => g.id === selected);
             if (!game) throw new Error('请先导入并选择游戏');
@@ -1094,10 +1147,18 @@ async function start() {
     app.quit();
     return;
   }
+  nativeTheme.themeSource = normalizeThemeSettings(store.data.settings.theme).mode;
+  const initialTheme = currentTheme();
   Menu.setApplicationMenu(null);
   launcher = new BrowserWindow({
-    ...chrome, width: 1280, height: 850, minWidth: 800, minHeight: 520, title: 'CloudGameHub', show: false,
-    autoHideMenuBar: true, webPreferences: { ...secure, preload }
+    ...windowChromeOptions(initialTheme), width: 1280, height: 850, minWidth: 800, minHeight: 520, title: 'CloudGameHub', show: false,
+    autoHideMenuBar: true, webPreferences: { ...secure, preload, additionalArguments: [themeArg(initialTheme)] }
+  });
+  nativeTheme.on('updated', () => {
+    if (store?.data?.settings?.theme?.mode === 'system') {
+      applyThemeToOpenSurfaces();
+      publish();
+    }
   });
   launcher.setMenu(null);
   registerIPC();
@@ -1128,6 +1189,12 @@ async function start() {
       closeRailMenu, isRailMenuOpen: () => Boolean(activeRailMenu), getLauncherMode: () => launcherMode,
       clearLoginData, resetAllData, openDataDirectory, showNoticeReview,
       getNoticeWindow: () => noticeWindow, getDataOperationBusy: () => dataOperationBusy,
+      getResolvedTheme: () => currentTheme(),
+      setProbeSystemDark: value => {
+        probeSystemDark = typeof value === 'boolean' ? value : null;
+        applyThemeToOpenSurfaces();
+        publish();
+      },
       getPowerSaveBlockerState: () => ({ type: POWER_SAVE_BLOCKER_TYPE, started: blocker !== undefined && powerSaveBlocker.isStarted(blocker) })
     };
     try { await require('../tests/electron-probe').run(api); }

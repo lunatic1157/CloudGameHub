@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { acceptedNoticeVersion } = require('./notice');
+const { defaultThemeSettings, normalizeThemeSettings } = require('./theme');
 
 const SINGLE_SESSION_HOSTS = new Set(['mc.kurogames.com']);
 
@@ -21,7 +22,13 @@ function gameInput(input, testMode = false) {
   return { name, url: validUrl(input?.url, testMode) };
 }
 
-function defaults() { return { schemaVersion: 1, games: [], settings: { fullscreen: false, noticeAcceptedVersion: 0 } }; }
+function defaults() {
+  return {
+    schemaVersion: 1,
+    games: [],
+    settings: { fullscreen: false, noticeAcceptedVersion: 0, theme: defaultThemeSettings() }
+  };
+}
 
 function validIcon(value) {
   return typeof value === 'string' && value.length <= 350000 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
@@ -99,6 +106,7 @@ class Store {
       });
       this.data.settings.fullscreen = raw.settings?.fullscreen === true;
       this.data.settings.noticeAcceptedVersion = acceptedNoticeVersion(raw.settings);
+      this.data.settings.theme = normalizeThemeSettings(raw.settings?.theme);
     }
   }
 

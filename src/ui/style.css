@@ -1,12 +1,57 @@
 :root {
   color-scheme: light;
-  font: 13px 'Segoe UI','Microsoft YaHei UI',sans-serif;
-  color: #242424;
-  background: #f7f7f5;
+  --bg: #f7f7f5;
+  --bg-window: #f7f7f5;
+  --bg-sidebar: #f2f2ef;
+  --bg-content: #fafaf9;
+  --bg-surface: #fdfdfc;
+  --bg-surface-hover: #eaeae7;
+  --bg-surface-active: #dfdfdb;
+  --bg-dialog: #fafaf8;
+  --bg-input: #ffffff;
+  --border: #dfdfdb;
+  --border-strong: #c9c9c5;
+  --line: #e4e4e1;
+  --divider: #e4e4e1;
+  --input-border: #dcdcd6;
+  --ink: #242424;
+  --ink-2: #52524d;
+  --muted: #70706b;
+  --placeholder: #999991;
+  --accent: #262625;
+  --on-accent: #fafaf8;
+  --accent-hover: #40403e;
+  --accent-active: #191918;
+  --accent-soft: #e2e2dd;
+  --accent-border: #b8b8b2;
+  --focus-ring: #565652;
+  --backdrop: rgb(22 22 22 / 20%);
+  --dialog-shadow: 0 18px 70px rgb(0 0 0 / 13%);
+  --drag-shadow: 0 10px 24px rgb(0 0 0 / 16%);
+  --badge-bg: #333330;
+  --badge-fg: #fafaf7;
+  --danger: #6d2b21;
+  --danger-border: #d7bdb4;
+  --danger-bg: #f3e4df;
+  --swatch-ink: #262625;
+  --swatch-pink: #ba3b6a;
+  --swatch-blue: #2965b8;
+  --swatch-sage: #2c6f52;
+  --swatch-amber: #935210;
   --bar: 40px;
   --rail: 64px;
-  --line: #e4e4e1;
-  --muted: #888883
+  font: 13px 'Segoe UI','Microsoft YaHei UI',sans-serif;
+  color: var(--ink);
+  background: var(--bg-window)
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --swatch-ink: #e6e6e2;
+  --swatch-pink: #ea85a9;
+  --swatch-blue: #73a7ee;
+  --swatch-sage: #6ebc9a;
+  --swatch-amber: #e1a158
 }
 
 * {
@@ -27,10 +72,10 @@ button {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  border: 1px solid #dfdfdb;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fdfdfc;
-  color: #343432;
+  background: var(--bg-surface);
+  color: var(--ink);
   padding: 8px 14px;
   cursor: pointer;
   transition: background .14s,border-color .14s;
@@ -38,16 +83,16 @@ button {
 }
 
 button:hover {
-  background: #eaeae7;
-  border-color: #c9c9c5
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong)
 }
 
 button:active {
-  background: #dfdfdb
+  background: var(--bg-surface-active)
 }
 
-button:focus-visible,summary:focus-visible,input:focus-visible {
-  outline: 2px solid #565652;
+button:focus-visible,summary:focus-visible,input:focus-visible,.swatch:focus-within {
+  outline: 2px solid var(--focus-ring);
   outline-offset: 3px
 }
 
@@ -75,19 +120,19 @@ button svg,svg.icon {
 }
 
 .primary {
-  background: #262625;
-  border-color: #262625;
-  color: #fafaf8;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
   font-weight: 500
 }
 
 .primary:hover {
-  background: #40403e;
-  border-color: #40403e
+  background: var(--accent-hover);
+  border-color: var(--accent-hover)
 }
 
 .primary:active {
-  background: #191918
+  background: var(--accent-active)
 }
 
 small {
@@ -99,7 +144,7 @@ small {
   height: var(--bar);
   display: flex;
   align-items: center;
-  background: #f7f7f5;
+  background: var(--bg-window);
   app-region: drag;
   -webkit-app-region: drag;
   user-select: none
@@ -117,10 +162,17 @@ small {
   height: 26px
 }
 
+:root[data-theme="dark"] .app-mark img,
+:root[data-theme="dark"] .empty-cloud,
+:root[data-theme="dark"] .notice-mark,
+:root[data-theme="dark"] img.fallback {
+  filter: invert(.92)
+}
+
 #title {
   font-size: 12px;
   letter-spacing: .2px;
-  color: #666662;
+  color: var(--ink-2);
   max-width: 42vw;
   white-space: nowrap;
   overflow: hidden;
@@ -147,13 +199,13 @@ small {
   background: transparent;
   border: 1px solid transparent;
   border-radius: 5px;
-  color: #6b6b66
+  color: var(--ink-2)
 }
 
 .icon-button:hover {
   border-color: transparent;
-  background: #e7e7e4;
-  color: #242424
+  background: var(--bg-surface-hover);
+  color: var(--ink)
 }
 
 .native-controls-space {
@@ -181,7 +233,7 @@ small {
   display: block;
   width: 6px;
   height: 6px;
-  border: 1px solid #90908b;
+  border: 1px solid var(--muted);
   border-radius: 50%
 }
 
@@ -190,8 +242,8 @@ small {
 }
 
 #page-indicator[data-status=error] .status-dot {
-  background: #242424;
-  border-color: #242424
+  background: var(--ink);
+  border-color: var(--ink)
 }
 
 #page-indicator {
@@ -213,8 +265,8 @@ small {
 aside {
   width: var(--rail);
   flex-shrink: 0;
-  background: #f2f2ef;
-  border-right: 1px solid var(--line);
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--divider);
   padding: 14px 8px 10px;
   display: flex;
   align-items: center;
@@ -276,13 +328,25 @@ nav.is-reordering {
 }
 
 .game-item:hover,.rail-button:hover {
-  background: #e7e7e3;
+  background: var(--bg-surface-hover);
   border-color: transparent
 }
 
 .game-item.active {
-  background: #e2e2dd;
-  border-color: #b8b8b2
+  background: var(--accent-soft);
+  border-color: var(--accent-border)
+}
+
+.game-item.active::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--accent)
 }
 
 nav.is-reordering .game-item:not(.is-dragging) {
@@ -291,15 +355,15 @@ nav.is-reordering .game-item:not(.is-dragging) {
 
 .game-item.is-dragging {
   z-index: 10;
-  background: #fafaf8;
-  border-color: #a8a8a1;
-  box-shadow: 0 10px 24px rgb(0 0 0 / 16%);
+  background: var(--bg-dialog);
+  border-color: var(--border-strong);
+  box-shadow: var(--drag-shadow);
   cursor: grabbing;
   transition: none
 }
 
 .rail-button {
-  color: #74746e
+  color: var(--ink-2)
 }
 
 .rail-button svg {
@@ -321,8 +385,8 @@ nav.is-reordering .game-item:not(.is-dragging) {
   line-height: 14px;
   min-width: 14px;
   border-radius: 5px;
-  background: #333330;
-  color: #fafaf7;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
   padding: 0 3px
 }
 
@@ -330,7 +394,7 @@ main {
   position: relative;
   flex: 1;
   min-width: 0;
-  background: #fafaf9
+  background: var(--bg-content)
 }
 
 #empty,#placeholder {
@@ -373,13 +437,13 @@ h1 {
 
 #empty p,.placeholder-status {
   font-size: 13px;
-  color: #52524d;
+  color: var(--ink-2);
   margin: 0 0 8px
 }
 
 .placeholder-detail {
   font-size: 12px;
-  color: #8a8a84;
+  color: var(--muted);
   margin: 0 0 24px;
   max-width: 420px;
   line-height: 1.7
@@ -395,7 +459,7 @@ h1 {
 .placeholder-tip {
   min-height: 18px;
   font-size: 11px;
-  color: #787872;
+  color: var(--muted);
   margin: 16px 0 0
 }
 
@@ -415,16 +479,17 @@ dialog {
   width: 440px;
   max-height: 85vh;
   overflow: auto;
-  border: 1px solid #deded9;
+  border: 1px solid var(--border);
   border-radius: 16px;
-  background: #fafaf8;
-  color: #292927;
+  background: var(--bg-dialog);
+  color: var(--ink);
   padding: 28px;
-  box-shadow: 0 18px 70px #0002
+  box-shadow: var(--dialog-shadow)
 }
 
 dialog::backdrop {
-  background: rgb(22 22 22 / 20%)
+  background: var(--backdrop);
+  transition: none
 }
 
 h2 {
@@ -438,28 +503,28 @@ dialog label {
   display: block;
   margin-top: 18px;
   font-size: 12px;
-  color: #666660
+  color: var(--ink-2)
 }
 
-input:not([type=radio]):not([type=checkbox]) {
+input:not([type=radio]):not([type=checkbox]):not([type=color]) {
   display: block;
   width: 100%;
-  background: #fff;
-  border: 1px solid #dcdcd6;
+  background: var(--bg-input);
+  border: 1px solid var(--input-border);
   border-radius: 7px;
-  color: #262624;
+  color: var(--ink);
   padding: 11px 12px;
   margin: 8px 0 12px
 }
 
 input::placeholder {
-  color: #aaa9a2
+  color: var(--placeholder)
 }
 
 .field-label {
   display: block;
   font-size: 12px;
-  color: #666660;
+  color: var(--ink-2);
   margin-bottom: 8px
 }
 
@@ -483,8 +548,8 @@ input::placeholder {
   width: 40px;
   height: 40px;
   border-radius: 9px;
-  border: 1px solid var(--line);
-  background: #f2f2ef;
+  border: 1px solid var(--divider);
+  background: var(--bg-sidebar);
   object-fit: contain;
   padding: 4px
 }
@@ -519,23 +584,23 @@ input::placeholder {
 .text-button {
   background: transparent;
   border-color: transparent!important;
-  color: #77776f;
+  color: var(--muted);
   padding-left: 0!important
 }
 
 .text-button:hover {
-  color: #242424
+  color: var(--ink)
 }
 
 dialog p {
   font-size: 12px;
   line-height: 1.8;
-  color: #6f6f67
+  color: var(--ink-2)
 }
 
 .error {
   font-size: 12px;
-  color: #292927!important
+  color: var(--ink)!important
 }
 
 .error:empty {
@@ -550,12 +615,141 @@ fieldset {
 
 legend {
   font-size: 12px;
-  color: #77776e;
+  color: var(--muted);
   margin-bottom: 5px
 }
 
 .pref-section {
   margin-top: 22px
+}
+
+.theme-modes {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px
+}
+
+.theme-mode {
+  flex: 1;
+  display: flex!important;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 0!important;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--ink-2)!important;
+  cursor: pointer;
+  transition: background .14s,border-color .14s,color .14s
+}
+
+.theme-mode:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong)
+}
+
+.theme-mode:has(input:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--ink)!important;
+  font-weight: 500
+}
+
+.theme-mode input {
+  accent-color: var(--accent);
+  margin: 0;
+  flex-shrink: 0
+}
+
+.theme-accents {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px
+}
+
+.theme-accent-label {
+  font-size: 12px;
+  color: var(--ink-2)
+}
+
+.swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 9px
+}
+
+.swatch {
+  position: relative;
+  display: inline-flex!important;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  margin-top: 0!important;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  cursor: pointer
+}
+
+.swatch:hover {
+  border-color: var(--border-strong)
+}
+
+.swatch.active,.swatch[aria-pressed="true"] {
+  border-color: var(--bg-dialog);
+  box-shadow: 0 0 0 2px var(--accent)
+}
+
+.swatch-ink {
+  background: var(--swatch-ink)
+}
+
+.swatch-pink {
+  background: var(--swatch-pink)
+}
+
+.swatch-blue {
+  background: var(--swatch-blue)
+}
+
+.swatch-sage {
+  background: var(--swatch-sage)
+}
+
+.swatch-amber {
+  background: var(--swatch-amber)
+}
+
+.swatch-custom {
+  overflow: hidden;
+  background: conic-gradient(var(--swatch-pink),var(--swatch-amber),var(--swatch-sage),var(--swatch-blue),var(--swatch-pink))
+}
+
+.swatch-custom input[type=color] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer
+}
+
+.swatch-custom-mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--custom-preview,var(--swatch-pink));
+  border: 1.5px solid var(--bg-dialog);
+  pointer-events: none
 }
 
 .button-row {
@@ -571,11 +765,11 @@ legend {
 }
 
 .choice {
-  border: 1px solid #deded7;
+  border: 1px solid var(--border);
   border-radius: 9px;
   padding: 14px 15px;
   margin-top: 10px!important;
-  color: #3c3c36!important;
+  color: var(--ink)!important;
   display: flex;
   align-items: center;
   gap: 9px
@@ -587,7 +781,7 @@ legend {
 }
 
 .choice input {
-  accent-color: #33332f;
+  accent-color: var(--accent);
   margin: 0;
   flex-shrink: 0
 }
@@ -595,7 +789,7 @@ legend {
 .choice kbd {
   margin-left: auto;
   font: 10px 'Segoe UI','Microsoft YaHei UI',sans-serif;
-  color: #99998f
+  color: var(--muted)
 }
 
 .version-row {
@@ -605,7 +799,7 @@ legend {
   gap: 12px;
   margin-top: 24px;
   padding-top: 18px;
-  border-top: 1px solid var(--line)
+  border-top: 1px solid var(--divider)
 }
 
 .version-row button {
@@ -615,7 +809,7 @@ legend {
 
 .app-version {
   display: block;
-  color: #999991;
+  color: var(--placeholder);
   font-size: 11px
 }
 
@@ -624,7 +818,7 @@ legend {
   align-items: center;
   gap: 8px;
   padding: 13px 0;
-  border-bottom: 1px solid var(--line)
+  border-bottom: 1px solid var(--divider)
 }
 
 .run-row span {
@@ -661,20 +855,20 @@ body.is-fullscreen #titlebar {
 }
 
 .game-item.context-target {
-  background: #ecece7;
-  border-color: #a8a8a1;
-  box-shadow: 0 0 0 2px rgb(86 86 82 / 16%)
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--accent-soft)
 }
 
 .shortcut-target {
   margin: -14px 0 18px!important;
   font-size: 13px!important;
-  color: #55554f!important;
+  color: var(--ink-2)!important;
   overflow-wrap: anywhere
 }
 
 .shortcut-target strong {
-  color: #292927;
+  color: var(--ink);
   font-weight: 550
 }
 
@@ -682,21 +876,21 @@ body.is-fullscreen #titlebar {
   display: flex!important;
   align-items: flex-start!important;
   gap: 11px!important;
-  border: 1px solid #deded7;
+  border: 1px solid var(--border);
   border-radius: 9px;
   padding: 13px 14px;
   margin-top: 10px!important;
   cursor: pointer;
-  color: #3c3c36!important
+  color: var(--ink)!important
 }
 
 .mode-choice:has(input:checked) {
-  border-color: #96968e;
-  background: #f2f2ef
+  border-color: var(--accent-border);
+  background: var(--accent-soft)
 }
 
 .mode-choice input {
-  accent-color: #33332f;
+  accent-color: var(--accent);
   margin: 2px 0 0;
   flex-shrink: 0
 }
@@ -735,9 +929,9 @@ body.is-fullscreen #titlebar {
   display: block;
   font: 11px Consolas,'Cascadia Mono',monospace;
   line-height: 1.6;
-  color: #43433e;
-  background: #f2f2ef;
-  border: 1px solid var(--line);
+  color: var(--ink-2);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--divider);
   border-radius: 6px;
   padding: 6px 8px;
   overflow-wrap: anywhere;
@@ -761,41 +955,41 @@ body.is-fullscreen #titlebar {
 }
 
 .danger-button {
-  color: #6d2b21;
-  border-color: #d7bdb4
+  color: var(--danger);
+  border-color: var(--danger-border)
 }
 
 .danger-button:hover {
-  background: #f3e4df;
-  border-color: #c6a59b
+  background: var(--danger-bg);
+  border-color: var(--danger-border)
 }
 
 .data-confirm-lead {
   margin: 14px 0 0!important;
-  color: #4a4a45!important
+  color: var(--ink-2)!important
 }
 
 .data-confirm-list {
   margin: 8px 0 12px;
   padding-left: 20px;
-  color: #4a4a45;
+  color: var(--ink-2);
   font-size: 12px;
   line-height: 1.8
 }
 
 .data-confirm-keep {
   margin: 0 0 12px!important;
-  color: #4a4a45!important
+  color: var(--ink-2)!important
 }
 
 .data-confirm-step {
   font-weight: 550;
-  color: #292927!important
+  color: var(--ink)!important
 }
 
 .notice-page {
   overflow: auto;
-  background: #f7f7f5;
+  background: var(--bg-window);
   min-height: 100vh
 }
 
@@ -823,7 +1017,7 @@ body.is-fullscreen #titlebar {
 .notice-eyebrow {
   font-size: 11px;
   letter-spacing: 1px;
-  color: #888883;
+  color: var(--muted);
   margin: 0 0 5px
 }
 
@@ -836,7 +1030,7 @@ body.is-fullscreen #titlebar {
 .notice-copy {
   font-size: 13px;
   line-height: 1.9;
-  color: #4c4c47;
+  color: var(--ink-2);
   max-width: 70ch
 }
 
@@ -847,8 +1041,8 @@ body.is-fullscreen #titlebar {
 .notice-copy code {
   font-family: Consolas,'Cascadia Mono',monospace;
   font-size: 12px;
-  background: #efefeb;
-  border: 1px solid #e1e1dc;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--divider);
   border-radius: 5px;
   padding: 1px 5px;
   overflow-wrap: anywhere
@@ -860,7 +1054,7 @@ body.is-fullscreen #titlebar {
   gap: 9px;
   margin-top: auto;
   padding-top: 22px;
-  border-top: 1px solid var(--line)
+  border-top: 1px solid var(--divider)
 }
 
 .notice-actions button {
@@ -870,4 +1064,43 @@ body.is-fullscreen #titlebar {
 
 #notice-error {
   margin: 12px 0 0
+}
+
+@media(forced-colors:active) {
+  :root,:root[data-theme="dark"] {
+    forced-color-adjust: auto;
+    --bg: Canvas;
+    --bg-window: Canvas;
+    --bg-sidebar: Canvas;
+    --bg-content: Canvas;
+    --bg-surface: ButtonFace;
+    --bg-surface-hover: Highlight;
+    --bg-surface-active: Highlight;
+    --bg-dialog: Canvas;
+    --bg-input: Field;
+    --border: ButtonBorder;
+    --border-strong: Highlight;
+    --line: ButtonBorder;
+    --divider: ButtonBorder;
+    --input-border: ButtonBorder;
+    --ink: CanvasText;
+    --ink-2: CanvasText;
+    --muted: GrayText;
+    --placeholder: GrayText;
+    --accent: Highlight;
+    --on-accent: HighlightText;
+    --accent-hover: Highlight;
+    --accent-active: Highlight;
+    --accent-soft: Highlight;
+    --accent-border: Highlight;
+    --focus-ring: Highlight
+  }
+
+  .game-item.active {
+    color: HighlightText
+  }
+
+  .swatch-custom {
+    background: Canvas
+  }
 }
