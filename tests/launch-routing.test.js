@@ -10,6 +10,7 @@ const {
   shortcutFileName
 } = require('../src/launch-routing');
 const { pngDataUrlToIcoBuffer } = require('../src/icons');
+const { RELEASES_PAGE, safeReleasesUrl } = require('../src/updater');
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -102,4 +103,23 @@ test('PNG to ICO rejects wrong prefixes, bad data, bad signatures and oversized 
   const tooWide = Buffer.from(fs.readFileSync(path.join(__dirname, '../src/ui/assets/cloud.png')));
   tooWide.writeUInt32BE(300, 16);
   assert.throws(() => pngDataUrlToIcoBuffer('data:image/png;base64,' + tooWide.toString('base64')), /1–256/);
+});
+
+test('safeReleasesUrl rejects userinfo spoofing, prefix spoofing and non-HTTPS URLs', () => {
+  assert.equal(
+    safeReleasesUrl('https://github.com/lunatic1157/CloudGameHub/releases/tag/v0.3.2'),
+    'https://github.com/lunatic1157/CloudGameHub/releases/tag/v0.3.2'
+  );
+  assert.equal(safeReleasesUrl(RELEASES_PAGE), RELEASES_PAGE);
+  for (const bad of [
+    '',
+    null,
+    'http://github.com/lunatic1157/CloudGameHub/releases',
+    'https://github.com/lunatic1157/CloudGameHub/releases@evil.example',
+    'https://user:pass@github.com/lunatic1157/CloudGameHub/releases',
+    'https://github.com/lunatic1157/CloudGameHub/releases-phish',
+    'javascript:alert(1)'
+  ]) {
+    assert.equal(safeReleasesUrl(bad), RELEASES_PAGE);
+  }
 });

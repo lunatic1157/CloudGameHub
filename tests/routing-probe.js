@@ -6,39 +6,10 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { fixture } = require('./fixture');
 const { Store } = require('../src/model');
+const { pause, until, readJson, createProbeIpc } = require('./probe-ipc');
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const ICON_DATA = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '../src/ui/assets/cloud.png')).toString('base64');
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-async function until(check, ms = 15000, label = 'condition') {
-  const end = Date.now() + ms;
-  let lastError;
-  while (Date.now() < end) {
-    try { if (await check()) return; }
-    catch (error) { lastError = error; }
-    await pause(80);
-  }
-  throw new Error(`Timed out waiting for ${label}${lastError ? `: ${lastError.message}` : ''}`);
-}
-
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch { return null; }
-}
-
-function writeJson(file, value) {
-  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2));
-  fs.renameSync(temp, file);
-}
-
-function resetControl(root) {
-  for (const name of ['routing-command.json', 'routing-response.json', 'routing-ready.json']) {
-    try { fs.rmSync(path.join(root, name), { force: true }); } catch {}
-  }
-}
 
 function findHost(api, hostId) {
   const host = hostId ? [...api.games.values()].find(h => h.id === hostId) : [...api.games.values()][0];
@@ -245,28 +216,14 @@ async function handleHostCommand(api, command) {
   }
 }
 
-// Runs inside the Electron main process (reached from electron-probe.js when
-// CGH_PROBE_MODE=routing). It stays alive for the external orchestrator below.
-async function host(api) {
-  const root = api.root;
-  const commandFile = path.join(root, 'routing-command.json');
-  const responseFile = path.join(root, 'routing-response.json');
-  const readyFile = path.join(root, 'routing-ready.json');
-  writeJson(readyFile, await describe(api));
-  let seen = 0;
-  for (;;) {
-    await pause(30);
-    const command = readJson(commandFile);
-    if (!command || command.id === seen) continue;
-    seen = command.id;
-    let response;
-    try {
-      response = { id: command.id, ok: true, data: await handleHostCommand(api, command) };
-    } catch (error) {
-      response = { id: command.id, ok: false, error: error.stack || String(error) };
-    }
-    try { writeJson(responseFile, response); } catch {}
-  }
+const { resetControl, host, hostCommand, waitState, waitReady } = createProbeIpc({
+  prefix: 'routing',
+  describe,
+  handleCommand: handleHostCommand
+});
+
+async function readyFor(root, child, timeout = 15000) {
+  return waitReady(root, child, timeout, 'routing host ready');
 }
 
 function spawnProbe(root, args, extraEnv = {}) {
@@ -306,40 +263,6 @@ async function stopChild(child) {
   if (!child || child.exitCode !== null) return;
   try { child.kill(); } catch {}
   try { await waitExit(child, 5000); } catch {}
-}
-
-let commandSequence = 0;
-async function hostCommand(child, root, action, extra = {}) {
-  const id = ++commandSequence;
-  writeJson(path.join(root, 'routing-command.json'), { id, action, ...extra });
-  const responseFile = path.join(root, 'routing-response.json');
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
-    const response = readJson(responseFile);
-    if (response && response.id === id) {
-      if (!response.ok) throw new Error(response.error);
-      return response.data;
-    }
-    if (child.exitCode !== null) {
-      throw new Error(`host 在响应 ${action} 前退出（code=${child.exitCode}）。日志：\n${child._log}`);
-    }
-    await pause(30);
-  }
-  throw new Error(`host 命令超时：${action}。日志：\n${child._log}`);
-}
-
-async function waitState(child, root, predicate, timeout = 15000, label = 'state') {
-  let last;
-  await until(async () => {
-    last = await hostCommand(child, root, 'state');
-    return predicate(last);
-  }, timeout, label);
-  return last;
-}
-
-async function readyFor(root, child, timeout = 15000) {
-  await until(() => child.exitCode === null && !!readJson(path.join(root, 'routing-ready.json')), timeout, 'routing host ready');
-  return readJson(path.join(root, 'routing-ready.json'));
 }
 
 function normalizePath(value) {

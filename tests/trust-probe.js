@@ -7,30 +7,10 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { fixture } = require('./fixture');
 const { Store } = require('../src/model');
+const { pause, until, readJson, createProbeIpc } = require('./probe-ipc');
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const ICON_DATA = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '../src/ui/assets/cloud.png')).toString('base64');
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-async function until(check, ms = 15000, label = 'condition') {
-  const end = Date.now() + ms;
-  let lastError;
-  while (Date.now() < end) {
-    try { if (await check()) return; } catch (error) { lastError = error; }
-    await pause(80);
-  }
-  throw new Error(`Timed out waiting for ${label}${lastError ? `: ${lastError.message}` : ''}`);
-}
-
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
-}
-
-function writeJson(file, value) {
-  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2));
-  fs.renameSync(temp, file);
-}
 
 function readJsonLines(file) {
   try {
@@ -189,25 +169,11 @@ async function handleHostCommand(api, command) {
   }
 }
 
-// Runs inside Electron's main process after startup has completed (CGH_PROBE_MODE=trust).
-async function host(api) {
-  const root = api.root;
-  const commandFile = path.join(root, 'trust-command.json');
-  const responseFile = path.join(root, 'trust-response.json');
-  const readyFile = path.join(root, 'trust-ready.json');
-  writeJson(readyFile, await describe(api));
-  let seen = 0;
-  for (;;) {
-    await pause(30);
-    const command = readJson(commandFile);
-    if (!command || command.id === seen) continue;
-    seen = command.id;
-    let response;
-    try { response = { id: command.id, ok: true, data: await handleHostCommand(api, command) }; }
-    catch (error) { response = { id: command.id, ok: false, error: error.stack || String(error) }; }
-    try { writeJson(responseFile, response); } catch {}
-  }
-}
+const { host, hostCommand, waitState, waitReady } = createProbeIpc({
+  prefix: 'trust',
+  describe,
+  handleCommand: handleHostCommand
+});
 
 function spawnTrust(root, args = [], extraEnv = {}) {
   const env = { ...process.env, CGH_PROBE: '1', CGH_PROBE_ROOT: root, CGH_PROBE_MODE: 'trust', ...extraEnv };
@@ -251,38 +217,8 @@ async function stopChild(child) {
   try { await waitExit(child, 5000); } catch {}
 }
 
-let commandSequence = 0;
-async function hostCommand(child, root, action, extra = {}) {
-  const id = ++commandSequence;
-  writeJson(path.join(root, 'trust-command.json'), { id, action, ...extra });
-  const responseFile = path.join(root, 'trust-response.json');
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
-    const response = readJson(responseFile);
-    if (response && response.id === id) {
-      if (!response.ok) throw new Error(response.error);
-      return response.data;
-    }
-    if (child.exitCode !== null) {
-      throw new Error(`host 在响应 ${action} 前退出（code=${child.exitCode}）。日志：\n${child._log}`);
-    }
-    await pause(30);
-  }
-  throw new Error(`host 命令超时：${action}。日志：\n${child._log}`);
-}
-
-async function waitState(child, root, predicate, timeout = 15000, label = 'state') {
-  let last;
-  await until(async () => {
-    last = await hostCommand(child, root, 'state');
-    return predicate(last);
-  }, timeout, label);
-  return last;
-}
-
 async function waitTrustReady(root, child, timeout = 15000) {
-  await until(() => child.exitCode === null && !!readJson(path.join(root, 'trust-ready.json')), timeout, 'trust host ready');
-  return readJson(path.join(root, 'trust-ready.json'));
+  return waitReady(root, child, timeout, 'trust host ready');
 }
 
 async function waitNoticeReady(controlDir, child, timeout = 15000) {
